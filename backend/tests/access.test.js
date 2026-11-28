@@ -143,3 +143,32 @@ test('Una sesión emitida antes del cambio de contraseña queda revocada', async
   assert.equal(validSession.status, 200);
   assert.equal((await validSession.json()).usuario.id, account.id_usuario);
 });
+
+test('El error de alta identifica el campo obligatorio sin registrar los datos enviados', async (t) => {
+  t.mock.method(db, 'queryAsync', async () => [[{ rol: 'Propietario', id_propietario: 19, version_sesion: 0 }]]);
+  t.mock.method(db, 'withTransaction', async () => {
+    throw Object.assign(new Error('Error MySQL de prueba'), {
+      code: 'ER_NO_DEFAULT_FOR_FIELD',
+      sqlMessage: "Field 'referencia_anterior' doesn't have a default value",
+      sql: "INSERT INTO mascotas (nombre) VALUES ('Nombre privado de prueba')",
+    });
+  });
+  const log = t.mock.method(console, 'error', () => {});
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, 'listening');
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/mascotas`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${signToken({ id: 23, sessionVersion: 2 })}`,
+    },
+    body: JSON.stringify({ nombre: 'Nombre privado de prueba' }),
+  });
+  assert.equal(response.status, 500);
+  assert.equal((await response.json()).error, 'Error al guardar la mascota en la base de datos.');
+  const detail = log.mock.calls[0].arguments.join(' ');
+  assert.match(detail, /ER_NO_DEFAULT_FOR_FIELD.*mascotas\.referencia_anterior/);
+  assert.doesNotMatch(detail, /Nombre privado de prueba|INSERT INTO/);
+});
