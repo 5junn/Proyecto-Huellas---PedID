@@ -369,6 +369,12 @@ export default function Dashboard({ user: currentUser }) {
   const visibleOwners = propietarios.filter((owner) =>
     [owner.nombres, owner.dni, owner.telefono].some((value) => String(value ?? '').toLowerCase().includes(search))
   );
+  const visibleConsultas = consultas.filter((consulta) =>
+    (statusFilter === 'all' || consulta.status === statusFilter) &&
+    [consulta.pet, consulta.reason, consulta.owner, consulta.vet].some((value) => value?.toLowerCase().includes(search))
+  );
+  const consultasReady = resourceStatus('/clinica/consultas') === 'ready';
+  const hasPatients = resourceStatus('/mascotas') === 'ready' && mascotas.length > 0;
   const visibleReminders = recordatorios.filter((reminder) =>
     `${reminder.pet} ${reminder.owner}`.toLowerCase().includes(search)
   );
@@ -390,6 +396,10 @@ export default function Dashboard({ user: currentUser }) {
     [account.nombres, account.correo, account.rol].some((value) => value?.toLowerCase().includes(search)) &&
     (statusFilter === 'all' || account.rol === statusFilter)
   );
+  const openConsultationModal = () => {
+    setFormError('');
+    setModalConsultaOpen(true);
+  };
   const openVaccineModal = () => {
     setFormError('');
     setFormVacuna((current) => ({ ...current, fecha_aplicacion: today, id_lote: '' }));
@@ -663,9 +673,9 @@ export default function Dashboard({ user: currentUser }) {
             <div className="staff-action-btns">
               {isVet && (
                 <>
-                  <button className="btn-staff-primary" onClick={() => { setFormError(''); setModalConsultaOpen(true); }}>
+                  <button className="btn-staff-primary" onClick={hasPatients ? openConsultationModal : () => go('mascotas')}>
                     <Icon name="plus" size={16} />
-                    <span>Nueva Consulta</span>
+                    <span>{hasPatients ? 'Nueva consulta' : 'Ver mascotas'}</span>
                   </button>
                   <button className="btn-staff-secondary" onClick={openVaccineModal}>
                     <Icon name="syringe" size={16} />
@@ -1206,7 +1216,7 @@ export default function Dashboard({ user: currentUser }) {
                       className={`mgmt-filter-chip ${statusFilter === 'all' ? 'active' : ''}`}
                       onClick={() => setStatusFilter('all')}
                     >
-                      Todas ({consultas.length})
+                      Todas ({consultasReady ? consultas.length : '—'})
                     </button>
                     <button
                       className={`mgmt-filter-chip ${statusFilter === 'done' ? 'active' : ''}`}
@@ -1221,6 +1231,11 @@ export default function Dashboard({ user: currentUser }) {
                       En Espera
                     </button>
                   </div>
+                  {hasPatients && consultasReady && (
+                    <button type="button" className="btn-staff-primary" onClick={openConsultationModal}>
+                      <Icon name="plus" size={16} /> Nueva consulta
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1238,13 +1253,22 @@ export default function Dashboard({ user: currentUser }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {consultas
-                      .filter((c) => {
-                        const match = [c.pet, c.reason, c.owner].some((value) => value?.toLowerCase().includes(search));
-                        const matchF = statusFilter === 'all' || c.status === statusFilter;
-                        return match && matchF;
-                      })
-                      .map((c) => (
+                    {visibleConsultas.length === 0 && consultasReady && (
+                      <tr><td colSpan={7} className="staff-empty-state">
+                        {consultas.length > 0 ? 'No hay consultas que coincidan con estos filtros.' : (
+                          <>
+                            <p>Todavía no hay consultas registradas.</p>
+                            {resourceStatus('/mascotas') === 'ready' && !hasPatients && (
+                              <>
+                                <p>{reception ? 'Registra una mascota para abrir su primera consulta.' : 'Pide a Recepción que registre al paciente para abrir su primera consulta.'}</p>
+                                <button type="button" className="btn-staff-secondary" onClick={() => go('mascotas')}>Ir a Mascotas</button>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </td></tr>
+                    )}
+                    {visibleConsultas                      .map((c) => (
                         <tr key={c.id || c.pet}>
                           <td><strong>{c.time}</strong></td>
                           <td>
@@ -1336,7 +1360,7 @@ export default function Dashboard({ user: currentUser }) {
                           <td><code>{v.lote}</code></td>
                           <td><strong style={{ color: '#FFFFFF' }}>{v.pet}</strong></td>
                           <td>{v.owner}</td>
-                          <td><strong>{v.vaccine}</strong></td>
+                          <td><strong>{v.vaccine || 'Sin vacuna registrada'}</strong></td>
                           <td>{v.applied || 'Sin fecha'}</td>
                           <td><strong>{v.expire || 'Sin fecha'}</strong></td>
                           <td>{v.vet}</td>
@@ -1458,24 +1482,24 @@ export default function Dashboard({ user: currentUser }) {
                   <tbody>
                     {visibleReminders.length === 0 && resourceStatus('/mensajeria/recordatorios') === 'ready' && (
                       <tr><td colSpan={8} className="staff-empty-state">
-                        {recordatorios.length ? 'No encontramos recordatorios con esa búsqueda.' : 'Todavía no hay recordatorios registrados.'}
+                        {recordatorios.length ? 'No encontramos recordatorios con esa búsqueda.' : 'Todavía no hay recordatorios registrados. Los refuerzos se programan cuando se guarda una vacuna con contacto de destino.'}
                       </td></tr>
                     )}
                     {visibleReminders.map((r) => (
                       <tr key={r.id}>
                         <td><code>{r.id}</code></td>
-                        <td><strong style={{ color: '#FFFFFF' }}>{r.pet}</strong></td>
-                        <td>{r.owner}</td>
+                        <td><strong style={{ color: '#FFFFFF' }}>{r.pet || 'Sin mascota asociada'}</strong></td>
+                        <td>{r.owner || 'Sin propietario asociado'}</td>
                         <td>
                           <span className="mgmt-badge ok">
-                            {r.canal}
+                            {r.canal || 'Sin canal'}
                           </span>
                         </td>
-                        <td>{r.asunto}</td>
-                        <td>{r.programado}</td>
+                        <td>{r.asunto || 'Sin asunto'}</td>
+                        <td>{r.programado || 'Sin fecha programada'}</td>
                         <td>
                           <span className={`mgmt-badge ${r.estado === 'Enviado' ? 'ok' : 'warn'}`}>
-                            {r.estado}
+                            {r.estado || 'Sin estado registrado'}
                           </span>
                         </td>
                         <td>
@@ -1483,6 +1507,8 @@ export default function Dashboard({ user: currentUser }) {
                             className="btn-staff-secondary"
                             style={{ padding: '0.35rem 0.8rem', fontSize: '0.75rem' }}
                             onClick={() => handleResendReminder(r)}
+                            disabled={r.puede_reenviar === false}
+                            title={r.puede_reenviar === false ? 'El recordatorio tiene datos de envío incompletos' : undefined}
                           >
                             <Icon name="refresh" size={13} /> Reenviar
                           </button>

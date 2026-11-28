@@ -519,3 +519,7 @@ select option {
   width: max-content;
   margin: 0 1.4rem 1rem;
 }
+
+.staff-empty-state .btn-staff-secondary {
+  margin-top: .75rem;
+}

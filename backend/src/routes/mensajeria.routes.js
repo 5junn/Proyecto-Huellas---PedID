@@ -4,11 +4,18 @@ const db = require('../db');
 const { RECEPTION_ROLES, requireSession, allowRoles } = require('../utils/session');
 
 router.use(requireSession, allowRoles(RECEPTION_ROLES));
-const { normalizePhone, sanitizeText } = require('../utils/security');
+const { normalizePhone, isValidEmail, sanitizeText } = require('../utils/security');
 const {
   dispatchMessage,
   processScheduledAndDueReminders,
 } = require('../services/messagingService');
+
+function reminderHasDestination(reminder) {
+  if (!reminder.mensaje?.trim()) return false;
+  if (reminder.canal === 'Correo') return isValidEmail(reminder.correo_destino);
+  return ['WhatsApp', 'SMS'].includes(reminder.canal) &&
+    /^[1-9]\d{8,14}$/.test(normalizePhone(reminder.telefono_destino));
+}
 
 /**
  * GET /api/mensajeria/numeros
@@ -48,10 +55,10 @@ router.get('/recordatorios', async (req, res) => {
   try {
     const correo = sanitizeText(req.query.correo, 120).toLowerCase();
     let sql = `
-      SELECT r.*, m.nombre AS pet, m.codigo_qr, p.nombres AS owner, p.telefono AS owner_phone
+      SELECT r.*, m.nombre AS pet, m.codigo_qr, p.nombres AS owner, p.id_propietario AS propietario_asociado
       FROM recordatorios r
-      INNER JOIN mascotas m ON r.id_mascota = m.id_mascota
-      INNER JOIN propietarios p ON r.id_propietario = p.id_propietario
+      LEFT JOIN mascotas m ON r.id_mascota = m.id_mascota
+      LEFT JOIN propietarios p ON p.id_propietario = COALESCE(r.id_propietario, m.id_propietario)
     `;
     const params = [];
     if (correo) {
@@ -66,7 +73,7 @@ router.get('/recordatorios', async (req, res) => {
         id: `R-${r.id_recordatorio}`,
         id_recordatorio: r.id_recordatorio,
         id_mascota: r.id_mascota,
-        id_propietario: r.id_propietario,
+        id_propietario: r.id_propietario ?? r.propietario_asociado,
         pet: r.pet,
         codigo_qr: r.codigo_qr,
         owner: r.owner,
@@ -75,18 +82,19 @@ router.get('/recordatorios', async (req, res) => {
         canal: r.canal,
         asunto: r.asunto,
         mensaje: r.mensaje,
-        programado: new Date(r.fecha_programada).toLocaleString('es-PE', {
+        programado: r.fecha_programada ? new Date(r.fecha_programada).toLocaleString('es-PE', {
           day: '2-digit',
           month: 'short',
           hour: '2-digit',
           minute: '2-digit',
-        }),
+        }) : null,
         fecha_programada: r.fecha_programada,
         estado: r.estado,
         provider_name: r.provider_name,
         provider_message_id: r.provider_message_id,
         generado_por_ia: Boolean(r.generado_por_ia),
         enviado_en: r.enviado_en,
+        puede_reenviar: reminderHasDestination(r),
       }))
     );
   } catch (err) {
@@ -137,6 +145,9 @@ router.post('/enviar', async (req, res) => {
         return res.status(404).json({ error: 'Recordatorio no encontrado' });
       }
       const r = recs[0];
+      if (!reminderHasDestination(r)) {
+        return res.status(409).json({ error: 'El recordatorio necesita un mensaje, un canal y un destinatario válidos para reenviarse.' });
+      }
       const sent = await dispatchMessage({
         id_propietario: r.id_propietario,
         id_mascota: r.id_mascota,

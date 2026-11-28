@@ -451,6 +451,7 @@ async function processScheduledAndDueReminders({ diasAnticipacion = 15, soloVenc
        ON r.id_vacunacion = cv.id_vacunacion
      WHERE cv.fecha_proximo_refuerzo <= DATE_ADD(CURDATE(), INTERVAL ? DAY)
        AND r.id_recordatorio IS NULL
+       AND TRIM(cv.vacuna) <> ''
        AND p.telefono IS NOT NULL
        AND p.telefono <> ''
        ${testNumber ? "AND REGEXP_REPLACE(p.telefono, '[^0-9]', '') IN (?, ?)" : ''}`,
@@ -466,7 +467,7 @@ async function processScheduledAndDueReminders({ diasAnticipacion = 15, soloVenc
     const msg =
       `🐾 *RECORDATORIO AUTOMÁTICO DE VACUNACIÓN* 🐾\n\n` +
       `Hola ${v.propietario_nombre}, le saludamos de *Clínica Veterinaria Huellas*.\n` +
-      `🔔 *${v.mascota_nombre}* (${v.codigo_qr}) tiene próximo refuerzo de:\n` +
+      `🔔 *${v.mascota_nombre}*${v.codigo_qr ? ` (${v.codigo_qr})` : ''} tiene próximo refuerzo de:\n` +
       `💉 *${v.vacuna}*\n` +
       `📅 Fecha programada: *${dueStr}*\n\n` +
       'Responde este mensaje para consultar la disponibilidad de la clínica.';
@@ -479,7 +480,7 @@ async function processScheduledAndDueReminders({ diasAnticipacion = 15, soloVenc
         v.id_mascota,
         v.id_propietario,
         v.id_vacunacion,
-        `Refuerzo ${v.vacuna} - ${v.mascota_nombre}`,
+        sanitizeText(`Refuerzo ${v.vacuna} - ${v.mascota_nombre}`, 150),
         msg,
         normalizePhone(v.telefono),
         v.correo || null,
