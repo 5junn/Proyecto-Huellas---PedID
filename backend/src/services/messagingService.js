@@ -1,5 +1,6 @@
 const db = require('../db');
 const { normalizePhone, sanitizeText } = require('../utils/security');
+const { emailProvider, sendGmail } = require('./gmailEmail');
 
 function whatsappTestNumber() {
   const raw = process.env.WHATSAPP_TEST_TO?.trim();
@@ -11,7 +12,7 @@ function whatsappTestNumber() {
 
 /**
  * Envía un mensaje a través de proveedores externos configurados (Meta WhatsApp Cloud API,
- * Twilio WhatsApp/SMS, Resend Email o Webhook).
+ * Twilio WhatsApp/SMS, Gmail, Resend Email o Webhook).
  */
 async function sendThroughExternalProvider({ canal = 'WhatsApp', toPhone, toEmail, subject, message, html }) {
   const cleanPhone = normalizePhone(toPhone);
@@ -22,8 +23,13 @@ async function sendThroughExternalProvider({ canal = 'WhatsApp', toPhone, toEmai
   const text = sanitizeText(message, 2000);
   const cleanSubject = sanitizeText(subject || 'Notificación Clínica Veterinaria Huellas', 150);
 
+  const provider = emailProvider();
+  if (canal === 'Correo' && provider === 'gmail') {
+    return sendGmail({ toEmail, subject: cleanSubject, text, html });
+  }
+
   // 1. Correo electrónico vía Resend API
-  if (canal === 'Correo' && process.env.RESEND_API_KEY && toEmail) {
+  if (canal === 'Correo' && provider === 'resend' && process.env.RESEND_API_KEY?.trim() && toEmail) {
     const resp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       signal: AbortSignal.timeout(8000),

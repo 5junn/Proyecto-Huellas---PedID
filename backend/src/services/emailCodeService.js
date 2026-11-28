@@ -2,6 +2,7 @@ const { createHmac, randomBytes, randomInt, timingSafeEqual } = require('node:cr
 const db = require('../db');
 const { getSigningSecret } = require('../utils/security');
 const { sendThroughExternalProvider } = require('./messagingService');
+const { emailProvider, gmailConfigured } = require('./gmailEmail');
 const { registrationEmail, passwordResetEmail } = require('../templates/registrationEmail');
 
 const MAX_ATTEMPTS = 5;
@@ -31,10 +32,16 @@ function digest(scope, correo, nonce, code, binding) {
 }
 
 function emailCodesConfigured() {
-  return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
+  const provider = emailProvider();
+  if (provider === 'gmail') return gmailConfigured();
+  return provider === 'resend' && Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
 }
 
 function logDeliveryFailure(scope, error) {
+  if (emailProvider() === 'gmail') {
+    console.warn(`[Correo ${scope}] ${error.message}`);
+    return;
+  }
   if (!error.resendStatus) {
     console.warn(`[Correo ${scope}] El envío falló por tiempo de espera, conexión o respuesta inesperada de Resend.`);
     return;
@@ -50,7 +57,11 @@ function logDeliveryFailure(scope, error) {
 
 async function requestEmailCode({ scope, table, template }, correo, binding) {
   if (!emailCodesConfigured()) {
-    console.warn(`[Correo ${scope}] Configura RESEND_API_KEY y EMAIL_FROM en backend/.env o en el entorno del servidor.`);
+    const provider = emailProvider();
+    const settings = provider === 'gmail' ? 'GMAIL_USER y GMAIL_APP_PASSWORD' : 'RESEND_API_KEY y EMAIL_FROM';
+    console.warn(provider === 'gmail' || provider === 'resend'
+      ? `[Correo ${scope}] Configura ${settings} en backend/.env o en el entorno del servidor.`
+      : `[Correo ${scope}] EMAIL_PROVIDER admite los valores gmail y resend.`);
     return { status: 503, message: DELIVERY_UNAVAILABLE, retryAfterSeconds: DELIVERY_RETRY_SECONDS };
   }
 
@@ -69,7 +80,7 @@ async function requestEmailCode({ scope, table, template }, correo, binding) {
     );
     if (row.espera > 0) return row.espera;
 
-    // La reserva dura más que el tiempo máximo de la solicitud a Resend.
+    // La reserva dura más que el tiempo máximo de envío del proveedor.
     await conn.query(
       `UPDATE ${table} SET envio_nonce = ?, reenviar_en = NOW() + INTERVAL 30 SECOND WHERE correo = ?`,
       [nonce, correo]

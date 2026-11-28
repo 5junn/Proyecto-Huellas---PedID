@@ -7,6 +7,8 @@ const db = require('./src/db');
 const { initDatabase } = require('./src/dbInit');
 const { startScheduler } = require('./src/services/schedulerService');
 const { dispatchMessage } = require('./src/services/messagingService');
+const { emailCodesConfigured } = require('./src/services/emailCodeService');
+const { emailProvider } = require('./src/services/gmailEmail');
 const { sanitizeText } = require('./src/utils/security');
 const { RECEPTION_ROLES, requireSession, allowRoles } = require('./src/utils/session');
 
@@ -38,17 +40,19 @@ app.use((req, res, next) => {
 // Endpoint de prueba y salud
 app.get('/', async (req, res) => {
   const dbOnline = await db.checkConnection();
+  const emailConfigured = emailCodesConfigured();
   res.json({
     mensaje: '¡El backend de Huellas PetID está funcionando correctamente!',
     mysql_conectado: dbOnline,
     ia_externa_configurada: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY),
-    correo_registro_configurado: Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim()),
+    correo_registro_configurado: emailConfigured,
     whatsapp_configurado: Boolean(
       (process.env.WHATSAPP_CLOUD_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) ||
       (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_WHATSAPP_FROM)
     ),
     mensajeria_externa_configurada: Boolean(
-      process.env.WHATSAPP_CLOUD_TOKEN || process.env.TWILIO_ACCOUNT_SID || process.env.RESEND_API_KEY
+      process.env.WHATSAPP_CLOUD_TOKEN || process.env.TWILIO_ACCOUNT_SID || emailConfigured ||
+      (emailProvider() === 'resend' && process.env.RESEND_API_KEY?.trim())
     ),
   });
 });
