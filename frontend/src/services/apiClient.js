@@ -1,6 +1,6 @@
 export function getApiBase() {
-  const raw = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') ||
-    (import.meta.env.DEV ? 'http://localhost:4000' : '');
+  if (import.meta.env.DEV) return '/api';
+  const raw = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
   if (!raw) throw new Error('La conexión al servidor aún no está configurada.');
   return raw.endsWith('/api') ? raw : `${raw}/api`;
 }

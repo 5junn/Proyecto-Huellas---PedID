@@ -172,3 +172,29 @@ test('El error de alta identifica el campo obligatorio sin registrar los datos e
   assert.match(detail, /ER_NO_DEFAULT_FOR_FIELD.*mascotas\.referencia_anterior/);
   assert.doesNotMatch(detail, /Nombre privado de prueba|INSERT INTO/);
 });
+
+test('Un propietario solo puede retirar su propia mascota y el alta queda en MySQL', async (t) => {
+  t.mock.method(db, 'queryAsync', async () => [[{ rol: 'Propietario', id_propietario: 19, version_sesion: 0 }]]);
+  const writes = [];
+  t.mock.method(db, 'withTransaction', (work) => work({
+    async query(sql, [id]) {
+      if (sql.startsWith('SELECT')) return [[{ id_mascota: id, id_propietario: id === 2 ? 19 : 20 }]];
+      writes.push(sql);
+      return [{ affectedRows: 1 }];
+    },
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api/gestion`;
+  const remove = (path) => fetch(`${base}/${path}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${signToken({ id: 23, sessionVersion: 2 })}` },
+  });
+
+  assert.equal((await remove('usuarios/9')).status, 403);
+  assert.equal((await remove('mascotas/1')).status, 404);
+  assert.equal(writes.length, 0);
+  assert.equal((await remove('mascotas/2')).status, 200);
+  assert.match(writes[0], /^UPDATE mascotas SET archivado_en/);
+  assert.ok(writes.every((sql) => sql.startsWith('UPDATE')));
+});

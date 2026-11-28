@@ -115,7 +115,7 @@ router.post('/password-reset', authLimiter, async (req, res) => {
     const changed = await db.withTransaction(async (conn) => {
       const [[account]] = await conn.query(
         `SELECT id_usuario, correo, contrasena_cifrada, version_sesion
-         FROM usuarios WHERE correo = ? AND estado = 'activo' LIMIT 1 FOR UPDATE`,
+         FROM usuarios WHERE correo = ? AND estado = 'activo' AND archivado_en IS NULL LIMIT 1 FOR UPDATE`,
         [correo]
       );
       if (!matchingRecoveryAccount(account, correo)) return false;
@@ -329,7 +329,7 @@ router.get('/propietarios', requireSession, allowRoles(RECEPTION_ROLES), async (
         COUNT(m.id_mascota) AS total_mascotas
        FROM propietarios p
        LEFT JOIN usuarios owner ON owner.id_usuario = p.id_usuario AND owner.rol = 'Propietario'
-       LEFT JOIN mascotas m ON m.id_propietario = p.id_propietario
+       LEFT JOIN mascotas m ON m.id_propietario = p.id_propietario AND m.archivado_en IS NULL
        LEFT JOIN razas r ON r.id_raza = m.id_raza
        GROUP BY p.id_propietario
        ORDER BY p.id_propietario DESC`
@@ -381,7 +381,7 @@ router.get('/usuarios', requireSession, allowRoles(['Administrador']), async (re
   try {
     const [accounts] = await db.queryAsync(
       `SELECT id_usuario AS id, nombres, correo, rol, especialidad, turno, estado
-       FROM usuarios WHERE contrasena_cifrada <> ? ORDER BY nombres, id_usuario`,
+       FROM usuarios WHERE contrasena_cifrada <> ? AND archivado_en IS NULL ORDER BY nombres, id_usuario`,
       [DEMO_SEED_HASH]
     );
     res.json(accounts);
@@ -400,7 +400,7 @@ router.get('/staff', requireSession, allowRoles(['Administrador']), async (req, 
     const [staff] = await db.queryAsync(
       `SELECT id_usuario AS id, nombres, correo, rol, especialidad, turno, estado, telefono
        FROM usuarios
-       WHERE rol IN ('Administrador', 'Veterinario', 'Recepcionista') AND contrasena_cifrada <> ?
+       WHERE rol IN ('Administrador', 'Veterinario', 'Recepcionista') AND contrasena_cifrada <> ? AND archivado_en IS NULL
        ORDER BY id_usuario ASC`,
       [DEMO_SEED_HASH]
     );

@@ -8,6 +8,7 @@ import ReceptionOverview from '../components/ReceptionOverview';
 import DashboardCharts from '../components/DashboardCharts';
 import LostPetReports from '../components/LostPetReports';
 import VaccineInventory from '../components/VaccineInventory';
+import ManageRecord from '../components/ManageRecord';
 import { getRazasPorEspecie } from '../data/razasData';
 import { apiFetch } from '../services/apiClient';
 import {
@@ -108,6 +109,7 @@ export default function Dashboard({ user: currentUser }) {
   const [isEditingAgenda, setIsEditingAgenda] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [managedRecord, setManagedRecord] = useState(null);
 
   const loadAllFromBackend = React.useCallback(async (signal) => {
     const version = ++latestLoad.current;
@@ -324,6 +326,31 @@ export default function Dashboard({ user: currentUser }) {
       });
       await loadAllFromBackend();
       showToast(`Estado actualizado: ${STATUS_TEXT[status]}.`);
+    } catch (error) {
+      showToast(error.message);
+    }
+  };
+
+  const manage = (resource, item, id) => (
+    <button type="button" className="btn-staff-secondary hp-manage-row-button"
+      onClick={() => setManagedRecord({ resource, item, id })}>
+      Gestionar
+    </button>
+  );
+
+  const recordSaved = async (message) => {
+    setManagedRecord(null);
+    showToast(message);
+    await Promise.all([loadAllFromBackend(), refreshAlerts()]);
+  };
+
+  const closeLostReport = async (pet) => {
+    if (!window.confirm(`¿Cerrar el reporte de extravío de ${pet.nombre}?`)) return;
+    try {
+      await apiFetch(`/mascotas/${pet.id_mascota}/extravio`, {
+        method: 'PATCH', body: JSON.stringify({ estadoExtravio: false }),
+      });
+      await recordSaved('Se cerró el reporte de extravío.');
     } catch (error) {
       showToast(error.message);
     }
@@ -816,7 +843,7 @@ export default function Dashboard({ user: currentUser }) {
                 ))}
               </section>}
 
-              <LostPetReports pets={lostPets} status={resourceStatus('/mascotas/reportes/extravios')} />
+              <LostPetReports pets={lostPets} status={resourceStatus('/mascotas/reportes/extravios')} onCloseReport={isAdmin ? closeLostReport : undefined} />
               {isAdmin && (
                 <article className="card">
                   <header className="card-head">
@@ -1155,7 +1182,7 @@ export default function Dashboard({ user: currentUser }) {
                   </thead>
                   <tbody>
                     {visiblePets.length === 0 && resourceStatus('/mascotas') === 'ready' && (
-                      <tr><td colSpan={7} className="staff-empty-state">
+                      <tr><td colSpan={8} className="staff-empty-state">
                         {mascotas.length ? 'No encontramos mascotas con estos filtros.' : 'Todavía no hay mascotas registradas.'}
                       </td></tr>
                     )}
@@ -1187,6 +1214,7 @@ export default function Dashboard({ user: currentUser }) {
                               <Icon name="qr" size={13} />
                               <span>Ver Placa</span>
                             </Link>}
+                            {isAdmin && manage('mascotas', m, m.id_mascota)}
                           </td>
                         </tr>
                       ))}
@@ -1250,11 +1278,12 @@ export default function Dashboard({ user: currentUser }) {
                       <th>Diagnóstico / Observación</th>
                       <th>Veterinario</th>
                       <th>Estado</th>
+                      {isAdmin && <th>Acciones</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {visibleConsultas.length === 0 && consultasReady && (
-                      <tr><td colSpan={7} className="staff-empty-state">
+                      <tr><td colSpan={7 + Number(isAdmin)} className="staff-empty-state">
                         {consultas.length > 0 ? 'No hay consultas que coincidan con estos filtros.' : (
                           <>
                             <p>Todavía no hay consultas registradas.</p>
@@ -1301,6 +1330,7 @@ export default function Dashboard({ user: currentUser }) {
                               <option value="done" style={{ background: '#1F2937' }}>✓ Atendida</option>
                             </select>
                           </td>
+                          {isAdmin && <td>{manage('consultas', c, c.id_consulta)}</td>}
                         </tr>
                       ))}
                   </tbody>
@@ -1313,7 +1343,8 @@ export default function Dashboard({ user: currentUser }) {
           {currentNav.id === 'vacunas' && (
             <>
             <VaccineInventory batches={batches} today={today} onCreate={openBatchModal}
-              status={resourceStatus('/clinica/lotes-vacunas')} />
+              status={resourceStatus('/clinica/lotes-vacunas')}
+              renderActions={isAdmin ? (batch) => manage('lotes-vacunas', batch, batch.id_lote) : undefined} />
             <div className="mgmt-card">
               <div style={{ padding: '1.5rem 1.8rem 0' }}>
                 <h2>Carnet de vacunación</h2>
@@ -1347,11 +1378,12 @@ export default function Dashboard({ user: currentUser }) {
                       <th>Próximo Refuerzo</th>
                       <th>Veterinario</th>
                       <th>Estado</th>
+                      {isAdmin && <th>Acciones</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {visibleVaccines.length === 0 && resourceStatus('/clinica/vacunas') === 'ready' && (
-                      <tr><td colSpan={8} className="staff-empty-state">
+                      <tr><td colSpan={8 + Number(isAdmin)} className="staff-empty-state">
                         {vacunas.length ? 'No hay resultados para esa búsqueda.' : 'El carnet se llena al aplicar la primera dosis.'}
                       </td></tr>
                     )}
@@ -1369,6 +1401,7 @@ export default function Dashboard({ user: currentUser }) {
                               <Icon name="shield" size={12} /> {VACCINE_STATUS[v.status] || 'Sin refuerzo registrado'}
                             </span>
                           </td>
+                          {isAdmin && <td>{manage('vacunas', v, v.id_vacunacion)}</td>}
                         </tr>
                       ))}
                   </tbody>
@@ -1408,11 +1441,12 @@ export default function Dashboard({ user: currentUser }) {
                       <th>Correo Electrónico</th>
                       <th>Dirección</th>
                       <th>Mascotas Registradas</th>
+                      {isAdmin && <th>Acciones</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {visibleOwners.length === 0 && resourceStatus('/auth/propietarios') === 'ready' && (
-                      <tr><td colSpan={6} className="staff-empty-state">
+                      <tr><td colSpan={6 + Number(isAdmin)} className="staff-empty-state">
                         {propietarios.length ? 'No encontramos propietarios con esa búsqueda.' : 'Aquí aparecerán los propietarios registrados en Huellas PetID.'}
                       </td></tr>
                     )}
@@ -1440,6 +1474,7 @@ export default function Dashboard({ user: currentUser }) {
                               </span>
                             ))}
                           </td>
+                          {isAdmin && <td>{manage('propietarios', p, p.id_propietario)}</td>}
                         </tr>
                       ))}
                   </tbody>
@@ -1512,6 +1547,7 @@ export default function Dashboard({ user: currentUser }) {
                           >
                             <Icon name="refresh" size={13} /> Reenviar
                           </button>
+                          {isAdmin && manage('recordatorios', r, r.id_recordatorio)}
                         </td>
                       </tr>
                     ))}
@@ -1560,11 +1596,12 @@ export default function Dashboard({ user: currentUser }) {
                       <th>Especialidad / Área</th>
                       <th>Turno</th>
                       <th>Estado</th>
+                      {isAdmin && <th>Acciones</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {visibleAccounts.length === 0 && resourceStatus('/auth/usuarios') === 'ready' && (
-                      <tr><td colSpan={6} className="staff-empty-state">No hay cuentas que coincidan con los filtros.</td></tr>
+                      <tr><td colSpan={6 + Number(isAdmin)} className="staff-empty-state">No hay cuentas que coincidan con los filtros.</td></tr>
                     )}
                     {visibleAccounts                      .map((u) => (
                         <tr key={u.id}>
@@ -1591,6 +1628,7 @@ export default function Dashboard({ user: currentUser }) {
                               <Icon name="check" size={12} /> {u.estado}
                             </span>
                           </td>
+                          {isAdmin && <td>{manage('usuarios', u, u.id)}</td>}
                         </tr>
                       ))}
                   </tbody>
@@ -1602,6 +1640,9 @@ export default function Dashboard({ user: currentUser }) {
       </div>
 
       {/* MODAL 1: REGISTRAR NUEVA CONSULTA MÉDICA */}
+      {managedRecord && <ManageRecord {...managedRecord} userId={currentUser.id}
+        onClose={() => setManagedRecord(null)} onSaved={recordSaved} />}
+
       {modalConsultaOpen && (
         <div className="staff-modal-overlay" onClick={() => setModalConsultaOpen(false)}>
           <div className="staff-modal-box" onClick={(e) => e.stopPropagation()}>

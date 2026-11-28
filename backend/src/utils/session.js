@@ -14,7 +14,7 @@ async function findActiveUser(field, value) {
      LEFT JOIN propietarios p ON u.rol = 'Propietario' AND (
        p.id_usuario = u.id_usuario OR (p.id_usuario IS NULL AND p.correo = u.correo AND p.dni = u.dni)
      )
-     WHERE ${lookup} = ? AND u.estado = 'activo'
+     WHERE ${lookup} = ? AND u.estado = 'activo' AND u.archivado_en IS NULL
      ORDER BY p.id_usuario IS NULL, p.id_propietario
      LIMIT 1`,
     [value]

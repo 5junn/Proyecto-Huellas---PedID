@@ -69,7 +69,7 @@ router.get('/', petAccess, async (req, res) => {
       FROM mascotas m
       LEFT JOIN razas r ON m.id_raza = r.id_raza
       LEFT JOIN propietarios p ON m.id_propietario = p.id_propietario
-      WHERE 1=1
+      WHERE m.archivado_en IS NULL
     `;
     const params = [];
 
@@ -92,7 +92,7 @@ router.get('/', petAccess, async (req, res) => {
     const [vacunas] = mascotas.length
       ? await db.queryAsync(
         `SELECT *, ${VACCINE_DATES} FROM carnet_vacunacion
-         WHERE id_mascota IN (?) ORDER BY fecha_aplicacion DESC, id_vacunacion DESC`,
+         WHERE id_mascota IN (?) AND archivado_en IS NULL ORDER BY fecha_aplicacion DESC, id_vacunacion DESC`,
         [mascotas.map((m) => m.id_mascota)]
       )
       : [[]];
@@ -142,7 +142,7 @@ router.get('/reportes/extravios', requireSession, allowRoles(STAFF_ROLES), async
        FROM mascotas m
        LEFT JOIN razas r ON r.id_raza = m.id_raza
        INNER JOIN propietarios p ON p.id_propietario = m.id_propietario
-       WHERE m.modo_extraviado = 1
+       WHERE m.modo_extraviado = 1 AND m.archivado_en IS NULL
        ORDER BY m.id_mascota DESC`
     );
     res.json(rows);
@@ -166,7 +166,7 @@ router.get('/alertas-gps', petAccess, async (req, res) => {
        INNER JOIN mascotas m ON a.id_mascota = m.id_mascota
        LEFT JOIN razas r ON r.id_raza = m.id_raza
        INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
-       WHERE a.estado = 'activa'${ownerId ? ' AND m.id_propietario = ?' : ''}
+       WHERE a.estado = 'activa' AND m.archivado_en IS NULL${ownerId ? ' AND m.id_propietario = ?' : ''}
        ORDER BY a.id_alerta DESC`,
       ownerId ? [ownerId] : []
     );
@@ -241,7 +241,7 @@ router.get('/:codigo', async (req, res) => {
        FROM mascotas m
        LEFT JOIN razas r ON m.id_raza = r.id_raza
        LEFT JOIN propietarios p ON m.id_propietario = p.id_propietario
-       WHERE m.codigo_qr = ?
+       WHERE m.codigo_qr = ? AND m.archivado_en IS NULL
        LIMIT 1`,
       [codigo]
     );
@@ -252,16 +252,14 @@ router.get('/:codigo', async (req, res) => {
 
     const m = rows[0];
     const [vacunas] = await db.queryAsync(
-      `SELECT *, ${VACCINE_DATES} FROM carnet_vacunacion WHERE id_mascota = ? ORDER BY fecha_aplicacion DESC`,
+      `SELECT *, ${VACCINE_DATES} FROM carnet_vacunacion WHERE id_mascota = ? AND archivado_en IS NULL ORDER BY fecha_aplicacion DESC`,
       [m.id_mascota]
     );
 
     const isLost = Boolean(m.modo_extraviado);
     const today = clinicToday();
-    const fullAddress = m.propietario_direccion || 'Lima, Perú';
-    const districtOnly = fullAddress.includes(',') ? fullAddress.split(',').slice(-1)[0].trim() : null;
 
-    res.json({
+    res.set('Cache-Control', 'no-store').json({
       codigo: m.codigo_qr,
       codigoQR: m.codigo_qr,
       nombre: m.nombre,
@@ -278,7 +276,7 @@ router.get('/:codigo', async (req, res) => {
       // Privacidad Ley N° 29733: solo exponer teléfono de contacto directo si está en Modo Mascota Perdida
       propietario: isLost ? m.propietario_nombre : null,
       telefono: isLost ? m.propietario_telefono : null,
-      distrito: isLost ? districtOnly : null,
+      distrito: null,
       clinica: process.env.CLINIC_NAME || 'Clínica Veterinaria Huellas',
       dirClinica: process.env.CLINIC_ADDRESS?.trim() || null,
       telClinica: process.env.CLINIC_PHONE?.trim() || null,
@@ -333,7 +331,7 @@ router.post('/', requireSession, allowRoles([...RECEPTION_ROLES, ...OWNER_ROLES]
 
     const created = await db.withTransaction(async (conn) => {
       const [[owner]] = await conn.query(
-        'SELECT id_propietario, nombres, telefono, correo FROM propietarios WHERE id_propietario = ?',
+        'SELECT id_propietario, nombres, telefono, correo FROM propietarios WHERE id_propietario = ? FOR SHARE',
         [ownerId]
       );
       if (!owner) return null;
@@ -410,26 +408,29 @@ router.patch('/:id/extravio', petAccess, async (req, res) => {
     if (typeof nuevoEstado !== 'boolean') {
       return res.status(400).json({ error: 'Indica si deseas activar o desactivar el modo extravío.' });
     }
-    const [rows] = await db.queryAsync(
-      `SELECT m.*, p.nombres AS propietario_nombre, p.telefono AS propietario_telefono, p.correo AS propietario_correo
-       FROM mascotas m
-       INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
-       WHERE (m.codigo_qr = ? OR CAST(m.id_mascota AS CHAR) = ?)
-       ${ownerId ? 'AND m.id_propietario = ?' : ''} LIMIT 1`,
-      ownerId ? [idParam, idParam, ownerId] : [idParam, idParam]
-    );
+    const result = await db.withTransaction(async (conn) => {
+      const [[pet]] = await conn.query(
+        `SELECT m.*, p.nombres AS propietario_nombre, p.telefono AS propietario_telefono, p.correo AS propietario_correo
+         FROM mascotas m
+         INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
+         WHERE (m.codigo_qr = ? OR CAST(m.id_mascota AS CHAR) = ?) AND m.archivado_en IS NULL
+         ${ownerId ? 'AND m.id_propietario = ?' : ''} LIMIT 1 FOR UPDATE`,
+        ownerId ? [idParam, idParam, ownerId] : [idParam, idParam]
+      );
+      if (!pet) return null;
+      const changed = Boolean(pet.modo_extraviado) !== nuevoEstado;
+      if (changed) {
+        await conn.query('UPDATE mascotas SET modo_extraviado = ? WHERE id_mascota = ?', [Number(nuevoEstado), pet.id_mascota]);
+      }
+      if (!nuevoEstado) {
+        await conn.query("UPDATE alertas_rescate_gps SET estado = 'resuelta' WHERE id_mascota = ? AND estado = 'activa'", [pet.id_mascota]);
+      }
+      return { pet, changed };
+    });
+    if (!result) return res.status(404).json({ error: 'Mascota no encontrada' });
 
-    if (rows.length === 0) {
-      return res.status(404).json({ error: 'Mascota no encontrada' });
-    }
-
-    const pet = rows[0];
-    const [result] = await db.queryAsync(
-      'UPDATE mascotas SET modo_extraviado = ? WHERE id_mascota = ? AND id_propietario = ? AND modo_extraviado <> ?',
-      [Number(nuevoEstado), pet.id_mascota, pet.id_propietario, Number(nuevoEstado)]
-    );
-
-    if (result.affectedRows && nuevoEstado && pet.codigo_qr && pet.propietario_telefono) {
+    const { pet, changed } = result;
+    if (changed && nuevoEstado && pet.codigo_qr && pet.propietario_telefono) {
       sendLostPetAlert({
         id_mascota: pet.id_mascota,
         id_propietario: pet.id_propietario,
@@ -470,26 +471,26 @@ router.post('/:codigo/alerta-gps', async (req, res) => {
       return res.status(400).json({ error: 'Coordenadas GPS inválidas.' });
     }
 
-    const [rows] = await db.queryAsync(
-      `SELECT m.*, p.nombres AS propietario_nombre, p.telefono AS propietario_telefono, p.correo AS propietario_correo
-       FROM mascotas m
-       INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
-       WHERE m.codigo_qr = ? AND m.modo_extraviado = 1 LIMIT 1`,
-      [codigo]
-    );
-
-    if (rows.length === 0) {
-      return res.status(404).json({ error: 'Esta placa no tiene una alerta de extravío activa.' });
-    }
-
-    const pet = rows[0];
     const mapsUrl = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+    const saved = await db.withTransaction(async (conn) => {
+      const [[pet]] = await conn.query(
+        `SELECT m.*, p.nombres AS propietario_nombre, p.telefono AS propietario_telefono, p.correo AS propietario_correo
+         FROM mascotas m
+         INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
+         WHERE m.codigo_qr = ? AND m.modo_extraviado = 1 AND m.archivado_en IS NULL LIMIT 1 FOR SHARE`,
+        [codigo]
+      );
+      if (!pet) return null;
+      const [ins] = await conn.query(
+        `INSERT INTO alertas_rescate_gps (id_mascota, codigo_qr, latitud, longitud, precision_metros, maps_url, mensaje_rescatista, estado)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'activa')`,
+        [pet.id_mascota, pet.codigo_qr, lat, lng, precision, mapsUrl, mensajeRescatista || null]
+      );
+      return { pet, id: ins.insertId };
+    });
+    if (!saved) return res.status(404).json({ error: 'Esta placa no tiene una alerta de extravío activa.' });
 
-    const [ins] = await db.queryAsync(
-      `INSERT INTO alertas_rescate_gps (id_mascota, codigo_qr, latitud, longitud, precision_metros, maps_url, mensaje_rescatista, estado)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'activa')`,
-      [pet.id_mascota, pet.codigo_qr, lat, lng, precision, mapsUrl, mensajeRescatista || null]
-    );
+    const { pet, id } = saved;
 
     let notificacion = null;
     if (pet.propietario_telefono) {
@@ -511,7 +512,7 @@ router.post('/:codigo/alerta-gps', async (req, res) => {
 
     res.status(201).json({
       success: true,
-      id_alerta: ins.insertId,
+      id_alerta: id,
       mapsUrl,
       notificacion_enviada: Boolean(notificacion?.success),
     });

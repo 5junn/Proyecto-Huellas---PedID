@@ -26,7 +26,7 @@ async function loadDashboard(clinical) {
 
     await read('Mascotas y propietarios', async () => {
       const [[totals]] = await conn.query(
-        `SELECT (SELECT COUNT(*) FROM mascotas) AS mascotas,
+        `SELECT (SELECT COUNT(*) FROM mascotas WHERE archivado_en IS NULL) AS mascotas,
                 (SELECT COUNT(*) FROM propietarios) AS propietarios`
       );
       Object.assign(response.totales, totals);
@@ -36,6 +36,7 @@ async function loadDashboard(clinical) {
         `SELECT COALESCE(m.especie, r.especie) AS especie, COUNT(*) AS cantidad
          FROM mascotas m
          LEFT JOIN razas r ON r.id_raza = m.id_raza
+         WHERE m.archivado_en IS NULL
          GROUP BY COALESCE(m.especie, r.especie)
          ORDER BY especie`
       );
@@ -45,7 +46,7 @@ async function loadDashboard(clinical) {
       const [rows] = await conn.query(
         `SELECT DATE_FORMAT(TIMESTAMPADD(SECOND, UNIX_TIMESTAMP(creado_en) - ?, '1970-01-01 00:00:00'), '%Y-%m-%d') AS dia,
                 COUNT(*) AS cantidad
-         FROM mascotas WHERE creado_en >= FROM_UNIXTIME(?) AND creado_en < FROM_UNIXTIME(?)
+         FROM mascotas WHERE archivado_en IS NULL AND creado_en >= FROM_UNIXTIME(?) AND creado_en < FROM_UNIXTIME(?)
          GROUP BY dia`,
         [LIMA_OFFSET_SECONDS, since, until]
       );
@@ -54,7 +55,7 @@ async function loadDashboard(clinical) {
 
     if (clinical) {
       await read('Consultas registradas', async () => {
-        const [[{ total }]] = await conn.query('SELECT COUNT(*) AS total FROM consultas_historial');
+        const [[{ total }]] = await conn.query('SELECT COUNT(*) AS total FROM consultas_historial WHERE archivado_en IS NULL');
         response.totales.consultas = total;
       });
       await read('Consultas atendidas', async () => {
@@ -62,7 +63,7 @@ async function loadDashboard(clinical) {
           `SELECT DATE_FORMAT(TIMESTAMPADD(SECOND, UNIX_TIMESTAMP(fecha_hora) - ?, '1970-01-01 00:00:00'), '%Y-%m-%d') AS dia,
                   COUNT(*) AS cantidad
            FROM consultas_historial
-           WHERE estado = 'done' AND fecha_hora >= FROM_UNIXTIME(?) AND fecha_hora < FROM_UNIXTIME(?)
+           WHERE archivado_en IS NULL AND estado = 'done' AND fecha_hora >= FROM_UNIXTIME(?) AND fecha_hora < FROM_UNIXTIME(?)
            GROUP BY dia`,
           [LIMA_OFFSET_SECONDS, since, until]
         );
@@ -72,7 +73,7 @@ async function loadDashboard(clinical) {
         const [[totals]] = await conn.query(
           `SELECT COUNT(CASE WHEN fecha_proximo_refuerzo BETWEEN ? AND DATE_ADD(?, INTERVAL 15 DAY) THEN 1 END) AS vacunasPorVencer,
                   COUNT(CASE WHEN fecha_proximo_refuerzo < ? THEN 1 END) AS vacunasVencidas
-           FROM carnet_vacunacion`,
+           FROM carnet_vacunacion WHERE archivado_en IS NULL`,
           [today, today, today]
         );
         Object.assign(response.totales, totals);
@@ -80,7 +81,7 @@ async function loadDashboard(clinical) {
       await read('Dosis aplicadas', async () => {
         const [rows] = await conn.query(
           `SELECT DATE_FORMAT(fecha_aplicacion, '%Y-%m-%d') AS dia, COUNT(*) AS cantidad
-           FROM carnet_vacunacion WHERE fecha_aplicacion BETWEEN ? AND ? GROUP BY dia`,
+           FROM carnet_vacunacion WHERE archivado_en IS NULL AND fecha_aplicacion BETWEEN ? AND ? GROUP BY dia`,
           [startDay, today]
         );
         response.series.vacunas = rows;

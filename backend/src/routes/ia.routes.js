@@ -26,7 +26,7 @@ router.post('/recordatorio-inteligente', requireSession, allowRoles(RECEPTION_RO
         `SELECT m.*, p.id_propietario, p.nombres AS owner_name, p.telefono AS owner_phone, p.correo AS owner_email
          FROM mascotas m
          INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
-         WHERE m.id_mascota = ? OR UPPER(m.codigo_qr) = ? OR LOWER(m.nombre) = ?
+         WHERE m.archivado_en IS NULL AND (m.id_mascota = ? OR UPPER(m.codigo_qr) = ? OR LOWER(m.nombre) = ?)
          LIMIT 1`,
         [
           Number(body.id_mascota) || 0,
@@ -39,13 +39,13 @@ router.post('/recordatorio-inteligente', requireSession, allowRoles(RECEPTION_RO
 
     if (body.id_vacunacion) {
       const [vRows] = await db.queryAsync(
-        'SELECT * FROM carnet_vacunacion WHERE id_vacunacion = ? AND id_mascota = ? LIMIT 1',
+        'SELECT * FROM carnet_vacunacion WHERE id_vacunacion = ? AND id_mascota = ? AND archivado_en IS NULL LIMIT 1',
         [Number(body.id_vacunacion), pet?.id_mascota || 0]
       );
       if (vRows.length > 0) vaccine = vRows[0];
     } else if (pet) {
       const [vRows] = await db.queryAsync(
-        'SELECT * FROM carnet_vacunacion WHERE id_mascota = ? ORDER BY fecha_proximo_refuerzo ASC LIMIT 1',
+        'SELECT * FROM carnet_vacunacion WHERE id_mascota = ? AND archivado_en IS NULL ORDER BY fecha_proximo_refuerzo ASC LIMIT 1',
         [pet.id_mascota]
       );
       if (vRows.length > 0) vaccine = vRows[0];
@@ -121,7 +121,7 @@ router.post('/resumen-clinico', requireSession, allowRoles(CLINICAL_ROLES), asyn
       `SELECT m.*, COALESCE(r.nombre_raza, m.raza, 'Mestizo') AS raza_nombre
        FROM mascotas m
        LEFT JOIN razas r ON m.id_raza = r.id_raza
-       WHERE ${idMascota ? 'm.id_mascota' : codigoQR ? 'm.codigo_qr' : 'm.nombre'} = ?
+       WHERE ${idMascota ? 'm.id_mascota' : codigoQR ? 'm.codigo_qr' : 'm.nombre'} = ? AND m.archivado_en IS NULL
        LIMIT 2`,
       [idMascota || codigoQR || petName]
     );
@@ -136,11 +136,11 @@ router.post('/resumen-clinico', requireSession, allowRoles(CLINICAL_ROLES), asyn
 
     if (pet.id_mascota) {
       const [cRows] = await db.queryAsync(
-        'SELECT * FROM consultas_historial WHERE id_mascota = ? ORDER BY fecha_hora DESC LIMIT 10',
+        'SELECT * FROM consultas_historial WHERE id_mascota = ? AND archivado_en IS NULL ORDER BY fecha_hora DESC LIMIT 10',
         [pet.id_mascota]
       );
       const [vRows] = await db.queryAsync(
-        'SELECT * FROM carnet_vacunacion WHERE id_mascota = ? ORDER BY fecha_aplicacion DESC LIMIT 10',
+        'SELECT * FROM carnet_vacunacion WHERE id_mascota = ? AND archivado_en IS NULL ORDER BY fecha_aplicacion DESC LIMIT 10',
         [pet.id_mascota]
       );
       const [wRows] = await db.queryAsync(
@@ -182,16 +182,18 @@ router.get('/alertas-predictivas', requireSession, allowRoles(CLINICAL_ROLES), a
     const [pets] = await db.queryAsync(
       `SELECT m.*, p.nombres AS propietario_nombre, p.telefono AS propietario_telefono
        FROM mascotas m
-       INNER JOIN propietarios p ON m.id_propietario = p.id_propietario`
+       INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
+       WHERE m.archivado_en IS NULL`
     );
     const [vaccines] = await db.queryAsync(
       `SELECT cv.*, m.nombre AS mascota_nombre, p.nombres AS propietario_nombre, p.telefono
        FROM carnet_vacunacion cv
        INNER JOIN mascotas m ON cv.id_mascota = m.id_mascota
-       INNER JOIN propietarios p ON m.id_propietario = p.id_propietario`
+       INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
+       WHERE m.archivado_en IS NULL AND cv.archivado_en IS NULL`
     );
     const [consultations] = await db.queryAsync(
-      'SELECT id_consulta, id_mascota, fecha_hora FROM consultas_historial'
+      'SELECT id_consulta, id_mascota, fecha_hora FROM consultas_historial WHERE archivado_en IS NULL'
     );
     const [weights] = await db.queryAsync(
       'SELECT id_mascota, peso_kg, registrado_en FROM registro_pesos ORDER BY registrado_en ASC'
@@ -229,7 +231,7 @@ router.post('/asistente-emergencia', async (req, res) => {
     let pet = null;
     if (codigoQR) {
       const [rows] = await db.queryAsync(
-        'SELECT * FROM mascotas WHERE UPPER(codigo_qr) = ? LIMIT 1',
+        'SELECT * FROM mascotas WHERE UPPER(codigo_qr) = ? AND archivado_en IS NULL LIMIT 1',
         [codigoQR]
       );
       if (rows.length > 0) pet = rows[0];

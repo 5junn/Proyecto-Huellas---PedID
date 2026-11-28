@@ -10,61 +10,48 @@ export default function CollarQRTag({
   compact = false
 }) {
   const [copyStatus, setCopyStatus] = useState('');
-  const [realQrDataUrl, setRealQrDataUrl] = useState('');
-
-  // Detección de host de red local para que el celular abra la página al escanear
-  const [networkHost, setNetworkHost] = useState(() => {
-    if (typeof window !== 'undefined') {
-      if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-        return window.location.host;
-      }
-      return window.location.host || 'localhost:5173';
-    }
-    return 'localhost:5173';
-  });
+  const [qrImage, setQrImage] = useState(null);
+  const [networkHost, setNetworkHost] = useState('');
+  const [networkError, setNetworkError] = useState('');
+  const local = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(window.location.hostname);
+  const qrCodeValue = pet?.codigoQR || pet?.codigo;
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-      apiFetch('/network-ip', { authenticated: false })
-        .then((data) => {
-          if (data?.ip && data.ip !== 'localhost') {
-            setNetworkHost(window.location.port ? `${data.ip}:${window.location.port}` : data.ip);
-          }
-        })
-        .catch(() => {});
-    }
-  }, []);
+    if (!local || !qrCodeValue) return undefined;
+    const controller = new AbortController();
+    apiFetch('/network-ip', { authenticated: false, signal: controller.signal })
+      .then(({ ip }) => {
+        if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) || ip.startsWith('127.')) throw new Error();
+        setNetworkHost(window.location.port ? `${ip}:${window.location.port}` : ip);
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') setNetworkError('Abre Huellas PetID con la dirección de red de tu equipo para generar la placa.');
+      });
+    return () => controller.abort();
+  }, [local, qrCodeValue]);
 
-  const protocol = typeof window !== 'undefined' ? window.location.protocol : 'http:';
-  const qrCodeValue = pet?.codigoQR || pet?.codigo;
-  const qrTargetUrl = qrCodeValue ? `${protocol}//${networkHost}/pet/${encodeURIComponent(qrCodeValue)}` : '';
+  const host = local ? networkHost : window.location.host;
+  const qrTargetUrl = qrCodeValue && host
+    ? `${window.location.protocol}//${host}/pet/${encodeURIComponent(qrCodeValue)}`
+    : '';
+  const realQrDataUrl = qrImage?.target === qrTargetUrl ? qrImage.url : '';
 
-  // Generación matemática de Código QR 100% Real y Escaneable (Nivel de corrección H)
   useEffect(() => {
     if (!qrTargetUrl) return undefined;
     let active = true;
     QRCode.toDataURL(qrTargetUrl, {
-      width: compact ? 200 : 260,
-      margin: 1,
-      color: {
-        dark: '#0F172A',
-        light: '#FFFFFF'
-      },
-      errorCorrectionLevel: 'H'
+      width: compact ? 240 : 320,
+      margin: 4,
+      color: { dark: '#0F172A', light: '#FFFFFF' },
+      errorCorrectionLevel: 'H',
     })
-      .then((url) => {
-        if (active) setRealQrDataUrl(url);
-      })
-      .catch((err) => {
-        console.error('Error generando código QR real:', err);
-      });
-
-    return () => {
-      active = false;
-    };
+      .then((url) => { if (active) setQrImage({ target: qrTargetUrl, url }); })
+      .catch(() => { if (active) setQrImage({ target: qrTargetUrl, error: true }); });
+    return () => { active = false; };
   }, [qrTargetUrl, compact]);
 
-  if (!qrTargetUrl) return <p>Esta mascota todavía no tiene una placa registrada.</p>;
+  if (!qrCodeValue) return <p>Esta mascota todavía no tiene una placa registrada.</p>;
+  if (!qrTargetUrl) return <p role="status">{networkError || 'Buscando la dirección de red para el código QR…'}</p>;
 
   const handleCopyLink = async () => {
     try {
@@ -210,7 +197,7 @@ export default function CollarQRTag({
                   fontSize: '0.75rem'
                 }}
               >
-                Generando QR real...
+                {qrImage?.target === qrTargetUrl && qrImage.error ? 'No se pudo generar el QR.' : 'Generando QR…'}
               </div>
             )}
           </a>

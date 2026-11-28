@@ -1,0 +1,52 @@
+.hp-manage-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid #384761;
+  border-radius: 1.1rem;
+  background: #142034;
+  color: #edf3ff;
+  box-shadow: 0 20px 75px #020817a8;
+}
+
+.hp-manage-dialog::backdrop { background: #020817ba; }
+.hp-manage-header { display: flex; gap: 0.75rem; justify-content: space-between; align-items: start; }
+.hp-manage-header h2 { font-size: clamp(1.2rem, 4vw, 1.5rem); margin: 0; }
+.hp-manage-header p { margin: 0.3rem 0 1rem; color: #b5c5df; overflow-wrap: anywhere; }
+.hp-manage-dialog fieldset { display: grid; gap: 0.85rem; padding: 0; border: 0; margin: 0; min-width: 0; }
+.hp-manage-dialog label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
+.hp-manage-dialog :is(input, textarea, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.6rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #42516e;
+  border-radius: 0.5rem;
+  background: #0b1424;
+  color: #ffffff;
+  font: inherit;
+  color-scheme: dark;
+}
+.hp-manage-dialog textarea { resize: vertical; }
+.hp-manage-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin-top: 1.1rem; }
+.hp-manage-dialog button {
+  min-height: 2.6rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.55rem;
+  border: 1px solid #4b607f;
+  background: #202e47;
+  color: #f8fafc;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.87rem;
+}
+.hp-manage-dialog button:disabled { opacity: 0.55; cursor: wait; }
+.hp-manage-dialog .hp-manage-danger { border-color: #a75968; color: #ffd4db; }
+.hp-manage-dialog .hp-manage-save { border-color: #15845d; background: #0c6045; }
+.hp-manage-error { color: #ffc0cc; }
+.hp-manage-feedback { color: #a7f3d0; }
+
+.hp-manage-row-button { margin-inline-start: 0.4rem; }
