@@ -33,6 +33,7 @@ export async function apiFetch(path, { authenticated = true, headers, ...options
     }
     const error = new Error(data?.message || data?.error || `Error HTTP ${response.status}`);
     error.status = response.status;
+    if (Number.isInteger(data?.retryAfterSeconds)) error.retryAfterSeconds = data.retryAfterSeconds;
     throw error;
   }
   if (data === null) throw new Error('El servidor devolvió una respuesta inesperada.');

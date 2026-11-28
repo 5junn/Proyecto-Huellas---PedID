@@ -58,6 +58,8 @@ Al arrancar, el backend aplica la migración sobre la base indicada por `DB_NAME
 
 El registro público envía un código de seis dígitos mediante Resend. El código vence a los diez minutos. Tras cinco intentos fallidos, solicita otro. La cuenta y la sesión se crean al confirmar el código. Configura `RESEND_API_KEY` y `EMAIL_FROM` en `backend/.env`. Resend requiere un dominio verificado para enviar a cualquier destinatario. Su remitente de pruebas `onboarding@resend.dev` solo permite probar hacia el correo de tu cuenta de Resend. Conserva un `AUTH_SECRET` estable para que los códigos sigan siendo verificables tras reiniciar el backend. La opción **¿Olvidaste tu contraseña?** utiliza el mismo remitente de Resend. El código de recuperación vence a los diez minutos y, al guardar la nueva contraseña, se invalidan las sesiones anteriores de esa cuenta.
 
+En **Domains** de Resend, agrega tu dominio y completa los registros DNS que indique el panel hasta que diga **Verified**. En `EMAIL_FROM` usa una dirección de ese dominio, por ejemplo `Huellas PetID <registro@tu-dominio.com>`. Reinicia el backend después de actualizar esos valores. Si un envío falla, la terminal del backend muestra el estado de Resend sin imprimir el correo, la clave ni el código. El portal muestra cuánto falta para volver a solicitarlo.
+
 ### Configuración de Gemini y WhatsApp
 
 Configura `GEMINI_API_KEY` con una clave propia de Google AI Studio y `GEMINI_MODEL=gemini-3.1-flash-lite` en `backend/.env`. El modelo debe estar habilitado para tu cuenta. El backend consulta Gemini cuando la clave está configurada y usa reglas y plantillas locales si el proveedor falla.

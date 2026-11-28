@@ -6,6 +6,7 @@ import PasswordInput from '../components/PasswordInput';
 import VerificationCodeInput from '../components/VerificationCodeInput';
 import Icon from '../components/Icon';
 import { registrarUsuarioPropietario, solicitarCodigoRegistro } from '../services/authService';
+import useCodeCooldown from '../services/useCodeCooldown';
 
 export default function Register() {
   const navigate = useNavigate();
@@ -24,6 +25,7 @@ export default function Register() {
   const [awaitingCode, setAwaitingCode] = useState(false);
   const [codigo, setCodigo] = useState('');
   const [notice, setNotice] = useState('');
+  const { coolingDown, label, startCooldown } = useCodeCooldown();
 
   const handleChange = (e) => {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -32,15 +34,18 @@ export default function Register() {
 
   const sendCode = async (event) => {
     event?.preventDefault();
+    if (loading || coolingDown) return;
     setError('');
     setNotice('');
     setLoading(true);
     try {
       const result = await solicitarCodigoRegistro(formData.correo);
       setNotice(result.message);
+      startCooldown(result.retryAfterSeconds);
       setCodigo('');
       setAwaitingCode(true);
     } catch (err) {
+      startCooldown(err.retryAfterSeconds);
       setError(err.message);
     } finally {
       setLoading(false);
@@ -90,8 +95,8 @@ export default function Register() {
             {loading ? 'Verificando…' : 'Verificar y crear cuenta'}
           </button>
           <div className="auth-code-actions">
-            <button type="button" className="portal-tab-btn" disabled={loading} onClick={() => sendCode()}>
-              Reenviar código
+            <button type="button" className="portal-tab-btn" disabled={loading || coolingDown} onClick={() => sendCode()}>
+              {coolingDown ? `Reenviar en ${label}` : 'Reenviar código'}
             </button>
             <button type="button" className="portal-tab-btn" disabled={loading} onClick={() => {
               setAwaitingCode(false);
@@ -213,7 +218,7 @@ export default function Register() {
             autoComplete="new-password"
           />
 
-          <button type="submit" className="btn-primary-gradient" disabled={loading}>
+          <button type="submit" className="btn-primary-gradient" disabled={loading || coolingDown}>
             {loading ? (
               <>
                 <svg className="spinner-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -223,7 +228,7 @@ export default function Register() {
               </>
             ) : (
               <>
-                <span>Enviar código al correo</span>
+                <span>{coolingDown ? `Enviar en ${label}` : 'Enviar código al correo'}</span>
                 <Icon name="check" size={18} />
               </>
             )}

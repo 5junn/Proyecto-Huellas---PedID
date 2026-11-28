@@ -8,6 +8,7 @@ const SCHEMA_STATEMENTS = [
     intentos TINYINT UNSIGNED NOT NULL DEFAULT 0,
     vence_en DATETIME DEFAULT NULL,
     reenviar_en DATETIME DEFAULT NULL,
+    envio_nonce CHAR(32) DEFAULT NULL,
     INDEX (vence_en)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
@@ -189,6 +190,8 @@ const SCHEMA_STATEMENTS = [
 ];
 
 const SAFE_ALTERS = [
+  'ALTER TABLE verificaciones_registro ADD COLUMN envio_nonce CHAR(32) DEFAULT NULL',
+  'ALTER TABLE verificaciones_recuperacion ADD COLUMN envio_nonce CHAR(32) DEFAULT NULL',
   'ALTER TABLE usuarios ADD COLUMN version_sesion INT UNSIGNED NOT NULL DEFAULT 0',
   'ALTER TABLE usuarios ADD COLUMN dni VARCHAR(20) DEFAULT NULL',
   'ALTER TABLE usuarios ADD COLUMN telefono VARCHAR(30) DEFAULT NULL',
