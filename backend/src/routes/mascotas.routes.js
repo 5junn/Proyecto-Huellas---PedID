@@ -9,6 +9,11 @@ const { STAFF_ROLES, OWNER_ROLES, RECEPTION_ROLES, requireSession, allowRoles } 
 
 const petAccess = [requireSession, allowRoles([...STAFF_ROLES, ...OWNER_ROLES])];
 const ownerScope = (user) => OWNER_ROLES.includes(user.rol) ? user.id_propietario : null;
+const OTHER_BREEDS = {
+  Conejo: 'Otra raza de conejo',
+  Ave: 'Otra raza de ave',
+  Otro: 'Otro tipo de mascota',
+};
 
 function mapSpeciesToDb(especie) {
   const s = String(especie || '').toLowerCase();
@@ -333,13 +338,17 @@ router.post('/', requireSession, allowRoles([...RECEPTION_ROLES, ...OWNER_ROLES]
       );
       if (!owner) return null;
 
-      const [[razaRow]] = await conn.query('SELECT id_raza FROM razas WHERE nombre_raza = ? AND especie = ? LIMIT 1', [raza || null, especie]);
+      const catalogName = raza.toLowerCase() === 'otro' ? OTHER_BREEDS[especie] || raza : raza;
+      const [[razaRow]] = await conn.query(
+        'SELECT id_raza, nombre_raza FROM razas WHERE nombre_raza = ? AND especie = ? LIMIT 1',
+        [catalogName || null, especie]
+      );
       const [pet] = await conn.query(
         `INSERT INTO mascotas
          (id_propietario, id_raza, codigo_qr, microchip, nombre, especie, raza, sexo, edad, fecha_nacimiento, peso_actual, color, foto_url, alergias, recompensa, creado_en)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, CURRENT_TIMESTAMP)`,
         [
-          ownerId, razaRow?.id_raza || null, codigoQR, microchip, nombre, especie, raza || null, sexo,
+          ownerId, razaRow?.id_raza ?? null, codigoQR, microchip, nombre, especie, razaRow?.nombre_raza || raza || null, sexo,
           sanitizeText(body.edad, 50) || null, body.fecha_nacimiento || null, peso,
           sanitizeText(body.color, 80) || null, foto, sanitizeText(body.alergias, 500) || null,
         ]
@@ -377,7 +386,7 @@ router.post('/', requireSession, allowRoles([...RECEPTION_ROLES, ...OWNER_ROLES]
     return res.status(201).json({ success: true, ...created });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Ya existe una mascota con esa placa o microchip.' });
-    console.error('Error al registrar la mascota:', err);
+    console.error('Error al registrar la mascota:', err.code || err.name);
     return res.status(500).json({ error: 'Error al guardar la mascota en la base de datos.' });
   }
 });
