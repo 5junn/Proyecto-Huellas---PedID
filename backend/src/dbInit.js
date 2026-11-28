@@ -256,7 +256,8 @@ const SAFE_ALTERS = [
 
 async function readColumns(conn, table) {
   const [rows] = await conn.query(
-    `SELECT COLUMN_NAME AS nombre, COLUMN_TYPE AS tipo, COLUMN_KEY AS clave, EXTRA AS extra, IS_NULLABLE AS nullable
+    `SELECT COLUMN_NAME AS nombre, COLUMN_TYPE AS tipo, COLUMN_KEY AS clave, EXTRA AS extra,
+            IS_NULLABLE AS nullable, COLUMN_DEFAULT AS valor_por_defecto
      FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
     [table]
   );
@@ -306,6 +307,12 @@ async function migrateColumns(conn) {
   if (breed?.nullable === 'NO' && /^(?:tinyint|smallint|mediumint|int|bigint)(?:\(\d+\))?(?: unsigned)?$/i.test(breed.tipo)) {
     // Conserva el tipo de la clave y la relación en bases anteriores.
     await conn.query(`ALTER TABLE mascotas MODIFY COLUMN id_raza ${breed.tipo} DEFAULT NULL`);
+  }
+  const history = petColumns.find((column) => column.nombre === 'codigo_historia');
+  if (history?.nullable === 'NO' && history.valor_por_defecto === null) {
+    await conn.query(
+      "ALTER TABLE mascotas ALTER COLUMN codigo_historia SET DEFAULT (CONCAT('HC-', UPPER(HEX(RANDOM_BYTES(8)))))"
+    );
   }
 }
 

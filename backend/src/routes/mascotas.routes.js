@@ -366,8 +366,8 @@ router.post('/', requireSession, allowRoles([...RECEPTION_ROLES, ...OWNER_ROLES]
         const mensaje = `Hola ${owner.nombres}. Te recordamos consultar con tu clínica sobre ${recordatorio} para ${nombre}.`;
         const [reminder] = await conn.query(
           `INSERT INTO recordatorios
-           (id_mascota, id_propietario, canal, asunto, mensaje, telefono_destino, correo_destino, fecha_programada)
-           VALUES (?, ?, 'WhatsApp', ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY))`,
+           (id_mascota, id_propietario, canal, asunto, mensaje, telefono_destino, correo_destino, fecha_programada, estado)
+           VALUES (?, ?, 'WhatsApp', ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY), 'Programado')`,
           [pet.insertId, ownerId, asunto, mensaje, owner.telefono, owner.correo, dias]
         );
         idRecordatorio = reminder.insertId;
