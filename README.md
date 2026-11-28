@@ -44,6 +44,8 @@ Las contraseñas de demostración y las sesiones anteriores quedan invalidadas. 
 - En **Vacunas → Registrar lote**, ingresa el nombre de la vacuna, el lote del fabricante, su vencimiento y las dosis recibidas. Al aplicar una dosis, el carnet y las existencias se actualizan en la misma transacción. Las dosis anteriores conservan sus registros y el número de lote consignado originalmente.
 - Para cargar una base nueva, crea la primera cuenta administradora, desde **Propietarios → Registrar propietario** guarda los datos de un cliente, registra su mascota y carga los lotes de la clínica. La cuenta del portal se vincula cuando el cliente verifica el mismo correo y DNI en el registro público. El archivo `backend/database.sql` incluye el esquema y el catálogo de razas. Si una instalación anterior importó ejemplos, esas filas siguen en la base correspondiente.
 
+Las cuentas de usuario y los registros clínicos se guardan por separado. Si la base ya contiene propietarios o mascotas, el panel los carga automáticamente. Para una primera consulta, selecciona una mascota existente o regístrala desde **Mascotas**. Los recordatorios de refuerzo se programan al guardar una vacuna cuando el propietario tiene un contacto para el canal elegido.
+
 ### IA y mensajería
 
 El borrador clínico y las alertas preventivas se consultan desde el panel clínico. El backend también prepara recordatorios de vacunación y ofrece un asistente de emergencia desde la ficha QR. Gemini u OpenAI requieren la clave correspondiente en Railway. Sin proveedor disponible, las funciones usan reglas y plantillas locales.
