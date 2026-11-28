@@ -203,6 +203,7 @@ const SAFE_ALTERS = [
   "ALTER TABLE usuarios ADD COLUMN estado ENUM('activo', 'inactivo') NOT NULL DEFAULT 'activo'",
   'ALTER TABLE propietarios ADD COLUMN id_usuario INT DEFAULT NULL',
   "ALTER TABLE razas ADD COLUMN especie ENUM('Canino', 'Felino', 'Conejo', 'Ave', 'Otro') DEFAULT NULL",
+  'ALTER TABLE razas ADD COLUMN descripcion VARCHAR(255) DEFAULT NULL',
   'ALTER TABLE mascotas ADD COLUMN id_raza INT DEFAULT NULL',
   // Un valor NULL conserva el dato original cuando la instalación nunca registró el campo.
   'ALTER TABLE mascotas ADD COLUMN codigo_qr VARCHAR(50) DEFAULT NULL UNIQUE',
