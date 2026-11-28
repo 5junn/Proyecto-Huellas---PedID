@@ -1,3 +1,5 @@
+const { readFile } = require('node:fs/promises');
+const path = require('node:path');
 const db = require('./db');
 
 const SCHEMA_STATEMENTS = [
@@ -253,7 +255,7 @@ const SAFE_ALTERS = [
 
 async function readColumns(conn, table) {
   const [rows] = await conn.query(
-    `SELECT COLUMN_NAME AS nombre, COLUMN_TYPE AS tipo, COLUMN_KEY AS clave, EXTRA AS extra
+    `SELECT COLUMN_NAME AS nombre, COLUMN_TYPE AS tipo, COLUMN_KEY AS clave, EXTRA AS extra, IS_NULLABLE AS nullable
      FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
     [table]
   );
@@ -294,10 +296,23 @@ async function migrateColumns(conn) {
       "ALTER TABLE usuarios MODIFY COLUMN rol ENUM('Administrador', 'Veterinario', 'Recepcionista', 'Propietario') NOT NULL DEFAULT 'Propietario'"
     );
   }
-  const photo = (await readColumns(conn, 'mascotas')).find((column) => column.nombre === 'foto_url');
+  const petColumns = await readColumns(conn, 'mascotas');
+  const photo = petColumns.find((column) => column.nombre === 'foto_url');
   if (photo && photo.tipo !== 'longtext') {
     await conn.query('ALTER TABLE mascotas MODIFY COLUMN foto_url LONGTEXT DEFAULT NULL');
   }
+  const breed = petColumns.find((column) => column.nombre === 'id_raza');
+  if (breed?.nullable === 'NO' && /^(?:tinyint|smallint|mediumint|int|bigint)(?:\(\d+\))?(?: unsigned)?$/i.test(breed.tipo)) {
+    // Conserva el tipo de la clave y la relación en bases anteriores.
+    await conn.query(`ALTER TABLE mascotas MODIFY COLUMN id_raza ${breed.tipo} DEFAULT NULL`);
+  }
+}
+
+async function seedBreeds(conn) {
+  const schema = await readFile(path.join(__dirname, '../database.sql'), 'utf8');
+  const catalog = schema.match(/-- INICIO CATÁLOGO DE RAZAS\r?\n([\s\S]+?)\r?\n-- FIN CATÁLOGO DE RAZAS/)?.[1];
+  if (!catalog) throw new Error('Falta el catálogo de razas en database.sql.');
+  await conn.query(catalog);
 }
 
 async function initDatabase() {
@@ -313,6 +328,7 @@ async function initDatabase() {
     await migrateVaccineId(conn);
     for (const sql of SCHEMA_STATEMENTS) await conn.query(sql);
     await migrateColumns(conn);
+    await seedBreeds(conn);
     console.log('[DB Init] Esquema MySQL verificado y actualizado.');
     return true;
   } finally {
