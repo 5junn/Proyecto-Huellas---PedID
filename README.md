@@ -33,11 +33,14 @@ Entra por **Personal Clínico** en el login. Con una cuenta administradora, el m
 
 En la carpeta `backend`, ejecuta `npm run admin`. La terminal indica el nombre de la base y lista los correos de administrador. Si todavía no hay una cuenta administradora, te pide tu nombre, correo y una contraseña de al menos 12 caracteres. La contraseña se introduce sin mostrarla. Luego entra desde **Personal Clínico**.
 
-Si olvidaste la contraseña de una cuenta administradora, usa `npm run admin -- --reset-password` e indica el correo listado. La opción **Olvidé mi contraseña** del sitio también funciona si Resend está configurado. En instalaciones automatizadas se pueden seguir usando `STAFF_ADMIN_NAME`, `STAFF_ADMIN_EMAIL` y `STAFF_ADMIN_PASSWORD`.
+Si olvidaste la contraseña de una cuenta administradora, usa `npm run admin -- --reset-password` e indica el correo listado. La opción **Olvidé mi contraseña** funciona con Gmail o Resend. Desde **Cuentas de usuario → Gestionar** puedes actualizar los datos de una cuenta, cambiar su estado y enviar un código de recuperación al titular. En instalaciones automatizadas se pueden seguir usando `STAFF_ADMIN_NAME`, `STAFF_ADMIN_EMAIL` y `STAFF_ADMIN_PASSWORD`.
 
 Las contraseñas de demostración y las sesiones anteriores quedan invalidadas. Las cuentas guardadas únicamente en el navegador deben registrarse en la aplicación. Un perfil anterior sin cuenta puede vincularse desde el registro al verificar el correo y usar el mismo DNI. Para corregir datos de perfiles existentes, comunícate con la clínica. Los registros de mascotas y los carnets ya almacenados se conservan.
 
 ### Operación del dashboard
+
+- **Gestionar** permite al administrador corregir datos, archivar registros y cerrar reportes de extravío. Anular una vacuna devuelve la dosis al lote que se registró. Los perfiles vinculados a una cuenta o al historial y los lotes usados conservan sus relaciones clínicas. Los propietarios pueden gestionar y retirar sus propias mascotas. Retirar una mascota desactiva su placa y sus recordatorios, y conserva los registros clínicos.
+- Para escanear una placa en desarrollo, inicia el backend y Vite y conecta el celular a la misma red que la computadora. La placa abre la ficha desde la dirección de red de Vite. Para compartir una placa fuera de tu red y usar el botón GPS móvil, genera la placa desde el sitio desplegado por HTTPS con acceso al backend.
 
 - Los gráficos consultan MySQL y muestran mascotas registradas, distribución por especie y, para Administrador y Veterinario, consultas atendidas y dosis aplicadas en periodos de 7 días u 8 semanas. Los cortes diarios usan la hora de Perú.
 - Los reportes activos aparecen en **Inicio → Mascotas extraviadas** desde que se activa el extravío. Recepción, Veterinario y Administrador ven el reporte aunque todavía no se haya recibido una ubicación GPS.

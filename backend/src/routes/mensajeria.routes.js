@@ -28,7 +28,7 @@ router.get('/numeros', async (req, res) => {
               COUNT(m.id_mascota) AS total_mascotas,
               GROUP_CONCAT(m.nombre SEPARATOR ', ') AS mascotas
        FROM propietarios p
-       LEFT JOIN mascotas m ON m.id_propietario = p.id_propietario
+       LEFT JOIN mascotas m ON m.id_propietario = p.id_propietario AND m.archivado_en IS NULL
        WHERE p.telefono IS NOT NULL AND p.telefono <> ''
        GROUP BY p.id_propietario
        ORDER BY p.id_propietario DESC`
@@ -55,14 +55,16 @@ router.get('/recordatorios', async (req, res) => {
   try {
     const correo = sanitizeText(req.query.correo, 120).toLowerCase();
     let sql = `
-      SELECT r.*, m.nombre AS pet, m.codigo_qr, p.nombres AS owner, p.id_propietario AS propietario_asociado
+      SELECT r.*, DATE_FORMAT(r.fecha_programada, '%Y-%m-%dT%H:%i') AS fecha_local,
+             m.nombre AS pet, m.codigo_qr, p.nombres AS owner, p.id_propietario AS propietario_asociado
       FROM recordatorios r
       LEFT JOIN mascotas m ON r.id_mascota = m.id_mascota
       LEFT JOIN propietarios p ON p.id_propietario = COALESCE(r.id_propietario, m.id_propietario)
+      WHERE r.archivado_en IS NULL AND m.archivado_en IS NULL
     `;
     const params = [];
     if (correo) {
-      sql += ' WHERE LOWER(p.correo) = ?';
+      sql += ' AND LOWER(p.correo) = ?';
       params.push(correo);
     }
     sql += ' ORDER BY r.fecha_programada DESC, r.id_recordatorio DESC';
@@ -89,6 +91,7 @@ router.get('/recordatorios', async (req, res) => {
           minute: '2-digit',
         }) : null,
         fecha_programada: r.fecha_programada,
+        fecha_local: r.fecha_local,
         estado: r.estado,
         provider_name: r.provider_name,
         provider_message_id: r.provider_message_id,
@@ -138,7 +141,7 @@ router.post('/enviar', async (req, res) => {
 
     if (body.id_recordatorio && !body.mensaje) {
       const [recs] = await db.queryAsync(
-        'SELECT * FROM recordatorios WHERE id_recordatorio = ? LIMIT 1',
+        'SELECT * FROM recordatorios WHERE id_recordatorio = ? AND archivado_en IS NULL LIMIT 1',
         [Number(body.id_recordatorio)]
       );
       if (recs.length === 0) {
@@ -227,7 +230,7 @@ router.post('/enviar-automatico', async (req, res) => {
                 MIN(m.id_mascota) AS id_mascota,
                 COALESCE(GROUP_CONCAT(m.nombre SEPARATOR ' y '), 'tu mascota') AS mascotas
          FROM propietarios p
-         LEFT JOIN mascotas m ON m.id_propietario = p.id_propietario
+         LEFT JOIN mascotas m ON m.id_propietario = p.id_propietario AND m.archivado_en IS NULL
          WHERE p.telefono IS NOT NULL AND p.telefono <> ''
          GROUP BY p.id_propietario`
       );

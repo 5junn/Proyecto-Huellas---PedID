@@ -5,7 +5,7 @@ import Logo from '../components/Logo';
 import Icon from '../components/Icon';
 import CollarQRTag from '../components/CollarQRTag';
 import ClinicContactDialog from '../components/ClinicContactDialog';
-import { isStaff } from '../services/authService';
+import { isStaff, isOwner } from '../services/authService';
 import { phoneLink } from '../services/clinicContact';
 import { apiFetch } from '../services/apiClient';
 import { askEmergencyAssistantAI } from '../services/whatsappService';
@@ -117,6 +117,10 @@ function PetQRCard({ codigo }) {
   const handleSendLocation = () => {
     if (!isLost || gpsSending) return;
     setGpsError('');
+    if (!window.isSecureContext) {
+      setGpsError('Abre la ficha mediante HTTPS para compartir tu ubicación.');
+      return;
+    }
     if (!navigator.geolocation) {
       setGpsError('Tu navegador no permite compartir la ubicación.');
       return;
@@ -162,7 +166,7 @@ function PetQRCard({ codigo }) {
   }
 
   return (
-    <div className="hp-landing-page" style={{ minHeight: '100vh', justifyContent: 'flex-start', alignItems: 'center', padding: '1rem 0.5rem' }}>
+    <div className="hp-landing-page hp-qr-public" style={{ minHeight: '100vh', justifyContent: 'flex-start', alignItems: 'center', padding: '1rem 0.75rem' }}>
       <div style={{ width: '100%', maxWidth: '520px', margin: '0 auto' }}>
 
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: '0.9rem' }}>
@@ -174,7 +178,7 @@ function PetQRCard({ codigo }) {
               } else if (isStaff()) {
                 navigate('/dashboard?tab=mascotas');
               } else {
-                navigate('/propietario');
+                navigate(isOwner() ? '/propietario' : '/');
               }
             }}
             style={{
@@ -221,7 +225,7 @@ function PetQRCard({ codigo }) {
           fontSize: '0.82rem',
           border: '1px solid rgba(255, 255, 255, 0.1)'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div className="hp-qr-line" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ color: '#CBD5E1', fontWeight: 600 }}>Estado de placa QR</span>
             <span
               style={{
@@ -239,7 +243,7 @@ function PetQRCard({ codigo }) {
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '0.5rem' }}>
+          <div className="hp-qr-line" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '0.5rem' }}>
             <span style={{ color: '#94A3B8', fontSize: '0.75rem' }}>Ver cómo se ve en su collar físico:</span>
             <button
               onClick={() => setShowCollarView(!showCollarView)}
@@ -436,7 +440,7 @@ function PetQRCard({ codigo }) {
                     width: '100%',
                     color: '#FFFFFF'
                   }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+                    <div className="hp-qr-line" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                         <Icon name="check" size={22} />
                         <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>¡Ubicación GPS Transmitida!</h3>
@@ -589,10 +593,6 @@ function PetQRCard({ codigo }) {
                     <span style={{ color: '#94A3B8' }}>Dueño:</span>
                     <strong style={{ color: '#FFFFFF' }}>{pet.propietario || 'Protegido'}</strong>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: '#94A3B8' }}>Zona:</span>
-                    <strong style={{ color: '#FFFFFF' }}>{pet.distrito || 'Protegida'}</strong>
-                  </div>
                 </div>
               </div>
             </>
@@ -607,7 +607,7 @@ function PetQRCard({ codigo }) {
               padding: '1rem',
               marginBottom: '1rem'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.6rem' }}>
+              <div className="hp-qr-line" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.6rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: isLost ? '#FCA5A5' : '#38BDF8', fontWeight: 800, fontSize: '0.88rem' }}>
                   <Icon name="spark" size={17} />
                   <span>Asistente de Emergencia IA</span>
@@ -742,7 +742,7 @@ function PetQRCard({ codigo }) {
             padding: '1rem',
             marginBottom: '1rem'
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
+            <div className="hp-qr-line" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <Icon name="syringe" size={16} />
                 <strong style={{ fontSize: '0.85rem', color: '#38BDF8' }}>

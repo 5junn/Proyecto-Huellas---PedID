@@ -694,3 +694,18 @@
   border-radius: .65rem;
   text-transform: uppercase;
 }
+
+.hp-qr-public {
+  box-sizing: border-box;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.hp-qr-public > div { min-width: 0; }
+.hp-qr-public button { touch-action: manipulation; }
+.hp-qr-public img { max-width: 100%; }
+@media (max-width: 420px) {
+  .hp-qr-public .hp-qr-line {
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+  }
+}

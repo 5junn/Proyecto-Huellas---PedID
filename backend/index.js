@@ -73,6 +73,7 @@ app.use('/api/razas', require('./src/routes/razas.routes'));
 app.use('/api/clinica', require('./src/routes/clinica.routes'));
 app.use('/api/mensajeria', require('./src/routes/mensajeria.routes'));
 app.use('/api/ia', require('./src/routes/ia.routes'));
+app.use('/api/gestion', require('./src/routes/gestion.routes'));
 
 // Endpoint para detectar la IP de red local (Permite escanear con celular en el mismo Wi-Fi)
 app.get('/api/network-ip', (req, res) => {

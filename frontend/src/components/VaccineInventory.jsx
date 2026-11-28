@@ -2,7 +2,7 @@ import Icon from './Icon';
 
 const dateFormat = new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' });
 
-export default function VaccineInventory({ batches, today, onCreate, status }) {
+export default function VaccineInventory({ batches, today, onCreate, status, renderActions }) {
   return (
     <article className="mgmt-card">
       <header className="card-head">
@@ -14,11 +14,11 @@ export default function VaccineInventory({ batches, today, onCreate, status }) {
       <div className="mgmt-table-wrap">
         <table className="mgmt-table">
           <thead>
-            <tr><th>Vacuna</th><th>Lote</th><th>Vencimiento</th><th>Dosis recibidas</th><th>Dosis disponibles</th><th>Estado</th></tr>
+            <tr><th>Vacuna</th><th>Lote</th><th>Vencimiento</th><th>Dosis recibidas</th><th>Dosis disponibles</th><th>Estado</th>{renderActions && <th>Acciones</th>}</tr>
           </thead>
           <tbody>
             {batches.length === 0 && status === 'ready' && (
-              <tr><td colSpan={6} className="staff-empty-state">Registra las dosis que tienes en inventario para poder aplicarlas.</td></tr>
+              <tr><td colSpan={renderActions ? 7 : 6} className="staff-empty-state">Registra las dosis que tienes en inventario para poder aplicarlas.</td></tr>
             )}
             {batches.map((batch) => {
               const expired = batch.fecha_vencimiento < today;
@@ -31,6 +31,7 @@ export default function VaccineInventory({ batches, today, onCreate, status }) {
                   <td><span className={`mgmt-badge ${available ? 'ok' : 'warn'}`}>
                     {expired ? 'Vencido' : available ? 'Disponible' : 'Agotado'}
                   </span></td>
+                  {renderActions && <td>{renderActions(batch)}</td>}
                 </tr>
               );
             })}

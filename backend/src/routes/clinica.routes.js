@@ -28,7 +28,7 @@ async function resolvePetRow({ id_mascota, codigo_qr, petName }) {
      FROM mascotas m
      INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
      LEFT JOIN razas r ON r.id_raza = m.id_raza
-     WHERE ${clause} LIMIT 2`,
+     WHERE ${clause} AND m.archivado_en IS NULL LIMIT 2`,
     [value]
   );
   return rows.length === 1 ? rows[0] : null;
@@ -65,6 +65,7 @@ router.get('/consultas', clinicalOnly, async (req, res) => {
        INNER JOIN mascotas m ON c.id_mascota = m.id_mascota
        LEFT JOIN razas r ON m.id_raza = r.id_raza
        INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
+       WHERE c.archivado_en IS NULL
        ORDER BY c.fecha_hora DESC, c.id_consulta DESC`
     );
 
@@ -135,6 +136,11 @@ router.post('/consultas', clinicalOnly, async (req, res) => {
     }
 
     const idConsulta = await db.withTransaction(async (conn) => {
+      const [[active]] = await conn.query(
+        'SELECT id_mascota FROM mascotas WHERE id_mascota = ? AND archivado_en IS NULL FOR UPDATE',
+        [pet.id_mascota]
+      );
+      if (!active) return null;
       const [ins] = await conn.query(
         `INSERT INTO consultas_historial
          (id_mascota, id_veterinario, veterinario_nombre, motivo_consulta, temperatura, peso, diagnostico, tratamiento_receta, borrador_ia, estado, fecha_hora)
@@ -150,6 +156,7 @@ router.post('/consultas', clinicalOnly, async (req, res) => {
       }
       return ins.insertId;
     });
+    if (!idConsulta) return res.status(404).json({ error: 'La mascota ya no está disponible.' });
 
     res.status(201).json({
       success: true,
@@ -183,7 +190,7 @@ router.patch('/consultas/:id/estado', clinicalOnly, async (req, res) => {
     if (!Number.isSafeInteger(id) || id < 1 || !['waiting', 'progress', 'done'].includes(status)) {
       return res.status(400).json({ error: 'ID o estado inválido.' });
     }
-    const [result] = await db.queryAsync('UPDATE consultas_historial SET estado = ? WHERE id_consulta = ?', [status, id]);
+    const [result] = await db.queryAsync('UPDATE consultas_historial SET estado = ? WHERE id_consulta = ? AND archivado_en IS NULL', [status, id]);
     if (!result.affectedRows) return res.status(404).json({ error: 'Consulta no encontrada.' });
     res.json({ success: true, id_consulta: id, status });
   } catch (err) {
@@ -246,6 +253,7 @@ router.get('/vacunas', clinicalOnly, async (req, res) => {
        INNER JOIN mascotas m ON cv.id_mascota = m.id_mascota
        LEFT JOIN razas r ON r.id_raza = m.id_raza
        INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
+       WHERE cv.archivado_en IS NULL
        ORDER BY cv.fecha_proximo_refuerzo ASC, cv.id_vacunacion DESC`
     );
 
@@ -269,7 +277,9 @@ router.get('/vacunas', clinicalOnly, async (req, res) => {
         id_lote: v.id_lote,
         applied: validDay(v.aplicada_el) ? displayDate.format(new Date(v.aplicada_el)) : null,
         expire: diffDays === null ? null : displayDate.format(new Date(v.refuerzo_el)),
+        fecha_aplicacion: v.aplicada_el,
         fecha_proximo_refuerzo: v.refuerzo_el,
+        observaciones: v.observaciones,
         dias_restantes: diffDays,
         status: diffDays === null ? null : vaccineStatus(diffDays),
         vet: v.veterinario_nombre || 'Sin profesional registrado',
@@ -353,10 +363,15 @@ router.post('/vacunas', clinicalOnly, async (req, res) => {
     }) : null;
 
     const result = await db.withTransaction(async (conn) => {
+      const [[active]] = await conn.query(
+        'SELECT id_mascota FROM mascotas WHERE id_mascota = ? AND archivado_en IS NULL FOR SHARE',
+        [pet.id_mascota]
+      );
+      if (!active) return { archivada: true };
       const [stock] = await conn.query(
         `UPDATE lotes_vacunas SET dosis_disponibles = dosis_disponibles - 1
-         WHERE id_lote = ? AND dosis_disponibles > 0 AND fecha_vencimiento >= ?`,
-        [batch.id_lote, fechaAplicacion]
+         WHERE id_lote = ? AND dosis_disponibles > 0 AND fecha_vencimiento >= ? AND vacuna = ? AND lote_fabricante = ?`,
+        [batch.id_lote, fechaAplicacion, batch.vacuna, batch.lote_fabricante]
       );
       if (!stock.affectedRows) return null;
 
@@ -374,8 +389,8 @@ router.post('/vacunas', clinicalOnly, async (req, res) => {
         const [remIns] = await conn.query(
           `INSERT INTO recordatorios
            (id_mascota, id_propietario, id_vacunacion, canal, asunto, mensaje, telefono_destino,
-            correo_destino, fecha_programada, generado_por_ia)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            correo_destino, fecha_programada, generado_por_ia, estado)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Programado')`,
           [pet.id_mascota, pet.id_propietario, ins.insertId, channel, sanitizeText(reminder.asunto, 150), reminder.mensaje,
             pet.propietario_telefono || '', pet.propietario_correo || null, scheduledAt, Number(Boolean(reminder.external))]
         );
@@ -383,7 +398,8 @@ router.post('/vacunas', clinicalOnly, async (req, res) => {
       }
       return { id: ins.insertId, recordatorio };
     });
-    if (!result) return res.status(409).json({ error: 'Ese lote ya no tiene dosis disponibles.' });
+    if (!result) return res.status(409).json({ error: 'El lote cambió o ya no tiene dosis disponibles.' });
+    if (result.archivada) return res.status(404).json({ error: 'La mascota ya no está disponible.' });
 
     res.status(201).json({
       success: true,

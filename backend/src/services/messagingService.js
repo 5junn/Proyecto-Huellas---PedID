@@ -250,6 +250,20 @@ async function dispatchMessage({
   }
 
   let recordatorioId = id_recordatorio;
+  if (id_mascota) {
+    const [[pet]] = await db.queryAsync(
+      'SELECT id_mascota FROM mascotas WHERE id_mascota = ? AND archivado_en IS NULL',
+      [id_mascota]
+    );
+    if (!pet) throw new Error('La mascota ya no está disponible para recibir avisos.');
+  }
+  if (recordatorioId) {
+    const [[active]] = await db.queryAsync(
+      'SELECT id_recordatorio FROM recordatorios WHERE id_recordatorio = ? AND archivado_en IS NULL',
+      [recordatorioId]
+    );
+    if (!active) throw new Error('El recordatorio ya fue retirado.');
+  }
 
   // Si hay mascota y propietario, garantizar persistencia en tabla recordatorios
   if (!recordatorioId && id_mascota && id_propietario) {
@@ -463,7 +477,7 @@ async function processScheduledAndDueReminders({ diasAnticipacion = 15, soloVenc
      INNER JOIN propietarios p ON m.id_propietario = p.id_propietario
      LEFT JOIN recordatorios r
        ON r.id_vacunacion = cv.id_vacunacion
-     WHERE cv.fecha_proximo_refuerzo <= DATE_ADD(CURDATE(), INTERVAL ? DAY)
+     WHERE cv.archivado_en IS NULL AND m.archivado_en IS NULL AND cv.fecha_proximo_refuerzo <= DATE_ADD(CURDATE(), INTERVAL ? DAY)
        AND r.id_recordatorio IS NULL
        AND TRIM(cv.vacuna) <> ''
        AND p.telefono IS NOT NULL
@@ -510,7 +524,7 @@ async function processScheduledAndDueReminders({ diasAnticipacion = 15, soloVenc
      FROM recordatorios r
      INNER JOIN mascotas m ON r.id_mascota = m.id_mascota
      INNER JOIN propietarios p ON r.id_propietario = p.id_propietario
-     WHERE r.estado = 'Programado' ${dateFilter}
+     WHERE r.estado = 'Programado' AND r.archivado_en IS NULL AND m.archivado_en IS NULL ${dateFilter}
        ${testNumber ? "AND (r.canal <> 'WhatsApp' OR REGEXP_REPLACE(r.telefono_destino, '[^0-9]', '') IN (?, ?))" : ''}
      ORDER BY r.fecha_programada ASC
      LIMIT 50`,

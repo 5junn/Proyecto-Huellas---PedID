@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import Icon from './Icon';
 
-export default function LostPetReports({ pets, status }) {
+export default function LostPetReports({ pets, status, onCloseReport }) {
   return (
     <article className="card">
       <header className="card-head">
@@ -21,6 +21,7 @@ export default function LostPetReports({ pets, status }) {
                 <span>{[pet.raza || pet.especie, pet.propietario].filter(Boolean).join(' · ')}</span>
               </div>
               {pet.codigoQR && <Link className="btn btn-outline sm" to={`/pet/${encodeURIComponent(pet.codigoQR)}`}>Ver ficha QR</Link>}
+              {onCloseReport && <button type="button" className="btn btn-outline sm" onClick={() => onCloseReport(pet)}>Cerrar reporte</button>}
             </li>
           ))}
         </ul>

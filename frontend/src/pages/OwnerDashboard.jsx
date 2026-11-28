@@ -6,6 +6,7 @@ import Footer from '../components/Footer';
 import Icon from '../components/Icon';
 import Logo from '../components/Logo';
 import CollarQRTag from '../components/CollarQRTag';
+import ManageRecord from '../components/ManageRecord';
 import ClinicContactDialog from '../components/ClinicContactDialog';
 import { apiFetch } from '../services/apiClient';
 import { getRazasPorEspecie } from '../data/razasData';
@@ -13,6 +14,7 @@ import '../styles/owner.css';
 
 export default function OwnerDashboard({ user }) {
   const [mascotas, setMascotas] = useState([]);
+  const [managedPet, setManagedPet] = useState(null);
   const [selectedPet, setSelectedPet] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -150,6 +152,12 @@ export default function OwnerDashboard({ user }) {
   return (
     <div className="hp-owner-page">
       <Navbar />
+      {managedPet && <ManageRecord resource="mascotas" item={managedPet} id={managedPet.id_mascota}
+        onClose={() => setManagedPet(null)} onSaved={(message) => {
+          setManagedPet(null);
+          setAlertSuccess(message);
+          loadFromBackend();
+        }} />}
 
       <main className="hp-owner-main">
         <div className="hp-owner-container">
@@ -582,6 +590,9 @@ export default function OwnerDashboard({ user }) {
                       >
                         <Icon name="qr" size={16} />
                         <span>Vista QR</span>
+                      </button>
+                      <button type="button" className="hp-pet-btn preview" onClick={() => setManagedPet(pet)}>
+                        <span>Gestionar mascota</span>
                       </button>
                     </div>
 

@@ -252,6 +252,11 @@ const SAFE_ALTERS = [
   'ALTER TABLE recordatorios ADD COLUMN intentos INT NOT NULL DEFAULT 0',
   'ALTER TABLE recordatorios ADD COLUMN enviado_en DATETIME DEFAULT NULL',
   'ALTER TABLE recordatorios ADD COLUMN ultimo_error VARCHAR(255) DEFAULT NULL',
+  'ALTER TABLE usuarios ADD COLUMN archivado_en DATETIME DEFAULT NULL',
+  'ALTER TABLE mascotas ADD COLUMN archivado_en DATETIME DEFAULT NULL',
+  'ALTER TABLE consultas_historial ADD COLUMN archivado_en DATETIME DEFAULT NULL',
+  'ALTER TABLE carnet_vacunacion ADD COLUMN archivado_en DATETIME DEFAULT NULL',
+  'ALTER TABLE recordatorios ADD COLUMN archivado_en DATETIME DEFAULT NULL',
 ];
 
 async function readColumns(conn, table) {
@@ -313,6 +318,10 @@ async function migrateColumns(conn) {
     await conn.query(
       "ALTER TABLE mascotas ALTER COLUMN codigo_historia SET DEFAULT (CONCAT('HC-', UPPER(HEX(RANDOM_BYTES(8)))))"
     );
+  }
+  const schedule = (await readColumns(conn, 'recordatorios')).find((column) => column.nombre === 'fecha_programada');
+  if (schedule?.tipo === 'date') {
+    await conn.query('ALTER TABLE recordatorios MODIFY COLUMN fecha_programada DATETIME DEFAULT NULL');
   }
 }
 
