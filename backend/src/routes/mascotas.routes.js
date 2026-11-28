@@ -386,7 +386,14 @@ router.post('/', requireSession, allowRoles([...RECEPTION_ROLES, ...OWNER_ROLES]
     return res.status(201).json({ success: true, ...created });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Ya existe una mascota con esa placa o microchip.' });
-    console.error('Error al registrar la mascota:', err.code || err.name);
+    const code = err.code || err.name;
+    const field = code === 'ER_NO_DEFAULT_FOR_FIELD' && err.sqlMessage?.match(/'([a-zA-Z0-9_]+)'/)?.[1];
+    if (field) {
+      const table = err.sql?.match(/^\s*INSERT INTO (mascotas|registro_pesos|recordatorios)\b/i)?.[1];
+      console.error('Error al registrar la mascota:', code, 'Campo obligatorio sin valor', table ? `${table}.${field}` : field);
+    } else {
+      console.error('Error al registrar la mascota:', code);
+    }
     return res.status(500).json({ error: 'Error al guardar la mascota en la base de datos.' });
   }
 });
