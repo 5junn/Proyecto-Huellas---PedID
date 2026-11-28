@@ -28,11 +28,11 @@ async function sendThroughExternalProvider({ canal = 'WhatsApp', toPhone, toEmai
       method: 'POST',
       signal: AbortSignal.timeout(8000),
       headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        Authorization: `Bearer ${process.env.RESEND_API_KEY.trim()}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM || 'Huellas PetID <notificaciones@huellaspetid.com>',
+        from: process.env.EMAIL_FROM?.trim() || 'Huellas PetID <notificaciones@huellaspetid.com>',
         to: [toEmail],
         subject: cleanSubject,
         text,
@@ -41,12 +41,20 @@ async function sendThroughExternalProvider({ canal = 'WhatsApp', toPhone, toEmai
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data.message || `Error Resend HTTP ${resp.status}`);
+      const error = new Error(data.message || `Error Resend HTTP ${resp.status}`);
+      error.resendStatus = resp.status;
+      if (typeof data.name === 'string' && /^[a-z_]{1,40}$/.test(data.name)) {
+        error.resendName = data.name;
+      }
+      throw error;
+    }
+    if (typeof data.id !== 'string' || !data.id.trim()) {
+      throw new Error('Resend devolvió una respuesta sin identificador de correo.');
     }
     return {
       ok: true,
       providerName: 'Resend Email API',
-      providerMessageId: data.id || null,
+      providerMessageId: data.id,
       external: true,
     };
   }

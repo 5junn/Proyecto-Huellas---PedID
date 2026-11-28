@@ -13,7 +13,7 @@ const {
 } = require('../utils/security');
 const { sendWelcomeMessage } = require('../services/messagingService');
 const {
-  emailCodesConfigured, requestRegistrationCode, verifyRegistrationCode,
+  emailCodesConfigured, RESEND_DELAY_SECONDS, requestRegistrationCode, verifyRegistrationCode,
   requestPasswordResetCode, verifyPasswordResetCode,
 } = require('../services/emailCodeService');
 
@@ -35,13 +35,26 @@ const authLimiter = rateLimit({
   message: { message: 'Demasiados intentos. Intenta de nuevo en unos minutos.' },
 });
 
-const codeLimiter = rateLimit({
-  windowMs: 15 * 60_000,
-  limit: 8,
+const CODE_WINDOW_MS = 15 * 60_000;
+function sendCodeLimit(req, res) {
+  const resetAt = req.rateLimit?.resetTime?.getTime() ?? Date.now() + CODE_WINDOW_MS;
+  const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
+  return res.set('Retry-After', String(retryAfterSeconds)).status(429).json({
+    message: 'Podrás pedir otro código cuando termine la espera.',
+    retryAfterSeconds,
+  });
+}
+
+const codeLimitOptions = {
+  windowMs: CODE_WINDOW_MS,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { message: 'Se solicitaron demasiados códigos. Intenta en unos minutos.' },
-});
+  handler: sendCodeLimit,
+};
+const codeLimiter = [
+  rateLimit({ ...codeLimitOptions, limit: 30, identifier: 'intentos-codigo' }),
+  rateLimit({ ...codeLimitOptions, limit: 8, identifier: 'envios-codigo', skipFailedRequests: true }),
+];
 
 router.post('/register/code', codeLimiter, async (req, res) => {
   try {
@@ -50,7 +63,9 @@ router.post('/register/code', codeLimiter, async (req, res) => {
       return res.status(400).json({ message: 'Ingresa un correo electrónico válido.' });
     }
     const result = await requestRegistrationCode(correo);
-    return res.status(result.status).json({ message: result.message });
+    const { status, message, retryAfterSeconds } = result;
+    if (status >= 400 && retryAfterSeconds) res.set('Retry-After', String(retryAfterSeconds));
+    return res.status(status).json({ message, retryAfterSeconds });
   } catch (err) {
     console.error('[Auth Registro: código]', err.code || err.name);
     return res.status(500).json({ message: 'No se pudo preparar el código. Intenta de nuevo.' });
@@ -75,13 +90,11 @@ router.post('/password-reset/code', codeLimiter, async (req, res) => {
     if (matchingRecoveryAccount(account, correo)) {
       // La respuesta pública es la misma aunque el proveedor tarde o el correo no exista.
       void requestPasswordResetCode(correo, account)
-        .then(({ status }) => {
-          if (status === 502) console.warn('[Auth Recuperación] Resend rechazó el envío.');
-        })
         .catch((error) => console.error('[Auth Recuperación: código]', error.code || error.name));
     }
     return res.status(202).json({
       message: 'Si hay una cuenta activa con ese correo, recibirás un código válido por 10 minutos.',
+      retryAfterSeconds: RESEND_DELAY_SECONDS,
     });
   } catch (error) {
     console.error('[Auth Recuperación: solicitud]', error.code || error.name);

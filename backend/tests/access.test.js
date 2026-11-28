@@ -63,6 +63,57 @@ test('El registro público requiere un código de correo', async (t) => {
 });
 
 
+test('Los rechazos de correo no consumen el cupo de códigos enviados', async (t) => {
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, 'listening');
+  const endpoint = `http://127.0.0.1:${server.address().port}/api/auth/register/code`;
+  const http = global.fetch;
+  const originalKey = process.env.RESEND_API_KEY;
+  const originalFrom = process.env.EMAIL_FROM;
+  process.env.RESEND_API_KEY = 'clave-ficticia-de-prueba';
+  process.env.EMAIL_FROM = 'Huellas QA <onboarding@resend.dev>';
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+    if (originalFrom === undefined) delete process.env.EMAIL_FROM;
+    else process.env.EMAIL_FROM = originalFrom;
+  });
+
+  let rejectEmail = true;
+  t.mock.method(db, 'withTransaction', async () => 0);
+  t.mock.method(db, 'queryAsync', async () => [{ affectedRows: 1 }]);
+  t.mock.method(global, 'fetch', async () => rejectEmail
+    ? Response.json({ name: 'validation_error', message: 'Información interna de prueba' }, { status: 403 })
+    : Response.json({ id: 'correo-qa' }));
+  t.mock.method(console, 'warn', () => {});
+
+  const requestCode = () => http(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ correo: 'propietario@example.invalid' }),
+  });
+
+  for (let attempt = 0; attempt < 9; attempt++) {
+    const rejected = await requestCode();
+    assert.equal(rejected.status, 503);
+    const body = await rejected.json();
+    assert.doesNotMatch(body.message, /Resend|Información interna/);
+    assert.ok(body.retryAfterSeconds > 0);
+  }
+
+  rejectEmail = false;
+  for (let sent = 0; sent < 8; sent++) {
+    const response = await requestCode();
+    assert.equal(response.status, 202);
+    assert.equal((await response.json()).retryAfterSeconds, 60);
+  }
+  const limited = await requestCode();
+  assert.equal(limited.status, 429);
+  assert.ok((await limited.json()).retryAfterSeconds > 0);
+  assert.equal(global.fetch.mock.callCount(), 17);
+});
+
 test('Una sesión emitida antes del cambio de contraseña queda revocada', async (t) => {
   const account = {
     id_usuario: 23,

@@ -5,6 +5,7 @@ import Icon from '../components/Icon';
 import PasswordInput from '../components/PasswordInput';
 import VerificationCodeInput from '../components/VerificationCodeInput';
 import { solicitarCodigoRecuperacion, restablecerContrasena } from '../services/authService';
+import useCodeCooldown from '../services/useCodeCooldown';
 
 export default function PasswordReset() {
   const location = useLocation();
@@ -18,18 +19,22 @@ export default function PasswordReset() {
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const { coolingDown, label, startCooldown } = useCodeCooldown();
 
   async function sendCode(event) {
     event?.preventDefault();
+    if (loading || coolingDown) return;
     setError('');
     setNotice('');
     setLoading(true);
     try {
       const result = await solicitarCodigoRecuperacion(correo);
       setNotice(result.message);
+      startCooldown(result.retryAfterSeconds);
       setCodigo('');
       setStep('code');
     } catch (err) {
+      startCooldown(err.retryAfterSeconds);
       setError(err.message);
     } finally {
       setLoading(false);
@@ -99,8 +104,9 @@ export default function PasswordReset() {
                 required disabled={loading} />
             </div>
           </div>
-          <button type="submit" className="btn-primary-gradient" disabled={loading}>
-            {loading ? 'Solicitando código…' : 'Enviar código al correo'}
+          <button type="submit" className="btn-primary-gradient" disabled={loading || coolingDown}>
+            {loading && 'Solicitando código…'}
+            {!loading && (coolingDown ? `Enviar en ${label}` : 'Enviar código al correo')}
           </button>
         </form>
       )}
@@ -118,8 +124,8 @@ export default function PasswordReset() {
             {loading ? 'Guardando…' : 'Guardar nueva contraseña'}
           </button>
           <div className="auth-code-actions">
-            <button type="button" className="portal-tab-btn" disabled={loading} onClick={() => sendCode()}>
-              Reenviar código
+            <button type="button" className="portal-tab-btn" disabled={loading || coolingDown} onClick={() => sendCode()}>
+              {coolingDown ? `Reenviar en ${label}` : 'Reenviar código'}
             </button>
             <button type="button" className="portal-tab-btn" disabled={loading} onClick={changeEmail}>
               Cambiar correo

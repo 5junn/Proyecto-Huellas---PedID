@@ -5,6 +5,9 @@ const { sendThroughExternalProvider } = require('./messagingService');
 const { registrationEmail, passwordResetEmail } = require('../templates/registrationEmail');
 
 const MAX_ATTEMPTS = 5;
+const RESEND_DELAY_SECONDS = 60;
+const DELIVERY_RETRY_SECONDS = 20;
+const DELIVERY_UNAVAILABLE = 'Por ahora no pudimos enviar el código. Si el problema continúa, comunícate con la clínica.';
 
 const REGISTRATION = {
   scope: 'registro',
@@ -31,53 +34,86 @@ function emailCodesConfigured() {
   return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
 }
 
+function logDeliveryFailure(scope, error) {
+  if (!error.resendStatus) {
+    console.warn(`[Correo ${scope}] El envío falló por tiempo de espera, conexión o respuesta inesperada de Resend.`);
+    return;
+  }
+  console.warn(`[Correo ${scope}] Resend rechazó el envío (HTTP ${error.resendStatus}${error.resendName ? `, ${error.resendName}` : ''}).`);
+  const sender = process.env.EMAIL_FROM;
+  if (error.resendStatus === 403 && /onboarding@resend\.dev/i.test(sender)) {
+    console.warn('[Correo] El remitente de prueba solo envía al correo de la cuenta de Resend. Configura EMAIL_FROM con una dirección de tu dominio verificado.');
+  } else if (error.resendStatus === 401 || error.resendStatus === 403) {
+    console.warn('[Correo] Revisa los permisos de RESEND_API_KEY y que EMAIL_FROM use un dominio verificado.');
+  }
+}
+
 async function requestEmailCode({ scope, table, template }, correo, binding) {
   if (!emailCodesConfigured()) {
-    return { status: 503, message: 'El envío de códigos requiere configurar Resend y el remitente del correo.' };
+    console.warn(`[Correo ${scope}] Configura RESEND_API_KEY y EMAIL_FROM en backend/.env o en el entorno del servidor.`);
+    return { status: 503, message: DELIVERY_UNAVAILABLE, retryAfterSeconds: DELIVERY_RETRY_SECONDS };
   }
 
   const code = String(randomInt(1_000_000)).padStart(6, '0');
   const nonce = randomBytes(16).toString('hex');
   const codeHash = digest(scope, correo, nonce, code, binding).toString('hex');
 
-  const reserved = await db.withTransaction(async (conn) => {
+  const waitSeconds = await db.withTransaction(async (conn) => {
     await conn.query(
-      `INSERT INTO ${table} (correo) VALUES (?) ON DUPLICATE KEY UPDATE correo = correo`,
+      `INSERT INTO ${table} (correo, vence_en) VALUES (?, NOW()) ON DUPLICATE KEY UPDATE correo = correo`,
       [correo]
     );
     const [[row]] = await conn.query(
-      `SELECT reenviar_en > NOW() AS espera FROM ${table} WHERE correo = ? FOR UPDATE`,
+      `SELECT TIMESTAMPDIFF(SECOND, NOW(), reenviar_en) AS espera FROM ${table} WHERE correo = ? FOR UPDATE`,
       [correo]
     );
-    if (row.espera) return false;
+    if (row.espera > 0) return row.espera;
+
+    // La reserva dura más que el tiempo máximo de la solicitud a Resend.
     await conn.query(
-      `UPDATE ${table}
-       SET nonce = ?, codigo_hash = ?, intentos = 0, vence_en = NOW() + INTERVAL 10 MINUTE,
-           reenviar_en = NOW() + INTERVAL 60 SECOND
-       WHERE correo = ?`,
-      [nonce, codeHash, correo]
+      `UPDATE ${table} SET envio_nonce = ?, reenviar_en = NOW() + INTERVAL 30 SECOND WHERE correo = ?`,
+      [nonce, correo]
     );
-    return true;
+    return 0;
   });
 
-  if (!reserved) return { status: 429, message: 'Espera un minuto antes de solicitar otro código.' };
-
-  try {
-    await sendThroughExternalProvider({
-      canal: 'Correo',
-      toEmail: correo,
-      ...template(code),
-    });
-  } catch {
-    await db.queryAsync(
-      `UPDATE ${table} SET codigo_hash = NULL WHERE correo = ? AND nonce = ?`,
-      [correo, nonce]
-    );
-    return { status: 502, message: 'El proveedor de correo no aceptó el envío. Revisa el remitente de Resend e intenta de nuevo.' };
+  if (waitSeconds > 0) {
+    return { status: 429, message: 'Espera antes de pedir otro código.', retryAfterSeconds: waitSeconds };
   }
 
-  await db.queryAsync(`DELETE FROM ${table} WHERE vence_en < NOW() - INTERVAL 1 DAY LIMIT 100`);
-  return { status: 202, message: 'Enviamos un código al correo indicado. Vence en 10 minutos.' };
+  try {
+    await sendThroughExternalProvider({ canal: 'Correo', toEmail: correo, ...template(code) });
+  } catch (error) {
+    logDeliveryFailure(scope, error);
+    // Un rechazo no invalida el último código que sí se envió.
+    await db.queryAsync(
+      `UPDATE ${table} SET envio_nonce = NULL, reenviar_en = NOW() + INTERVAL ? SECOND
+       WHERE correo = ? AND envio_nonce = ?`,
+      [DELIVERY_RETRY_SECONDS, correo, nonce]
+    );
+    return { status: 503, message: DELIVERY_UNAVAILABLE, retryAfterSeconds: DELIVERY_RETRY_SECONDS };
+  }
+
+  const [issued] = await db.queryAsync(
+    `UPDATE ${table}
+     SET nonce = ?, codigo_hash = ?, intentos = 0, vence_en = NOW() + INTERVAL 10 MINUTE,
+         reenviar_en = NOW() + INTERVAL ? SECOND, envio_nonce = NULL
+     WHERE correo = ? AND envio_nonce = ?`,
+    [nonce, codeHash, RESEND_DELAY_SECONDS, correo, nonce]
+  );
+  if (!issued.affectedRows) {
+    return { status: 409, message: 'El envío anterior cambió mientras se solicitaba el código. Si ya confirmaste tu cuenta, inicia sesión.' };
+  }
+
+  await db.queryAsync(
+    `DELETE FROM ${table} WHERE vence_en < NOW() - INTERVAL 1 DAY
+     AND (reenviar_en IS NULL OR reenviar_en <= NOW()) LIMIT 100`
+  ).catch((error) => console.warn('[Correo] No se limpiaron los códigos vencidos.', error.code || error.name));
+  return {
+    status: 202,
+    message: 'Enviamos un código al correo indicado. Vence en 10 minutos.',
+    retryAfterSeconds: RESEND_DELAY_SECONDS,
+  };
 }
 
 // El llamador consume el código dentro de la misma transacción que actualiza la cuenta.
@@ -102,6 +138,7 @@ function accountBinding(account) {
 
 module.exports = {
   emailCodesConfigured,
+  RESEND_DELAY_SECONDS,
   requestRegistrationCode: (correo) => requestEmailCode(REGISTRATION, correo),
   verifyRegistrationCode: (conn, correo, code) => verifyEmailCode(REGISTRATION, conn, correo, code),
   requestPasswordResetCode: (correo, account) => requestEmailCode(RECOVERY_CODE, correo, accountBinding(account)),
