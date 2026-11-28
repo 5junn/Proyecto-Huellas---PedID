@@ -56,9 +56,29 @@ Configura `CLINIC_PHONE`, `CLINIC_WHATSAPP` y `CLINIC_ADDRESS` con los datos pú
 
 Al arrancar, el backend aplica la migración sobre la base indicada por `DB_NAME`. Conserva las filas y actualiza las columnas de usuarios, propietarios y carnet de vacunación. Si faltaban columnas de fecha, la migración las agrega y conserva vacías las fechas que el esquema anterior no registró. La migración también agrega las columnas clínicas faltantes de mascotas y consultas. El panel recupera la especie desde el catálogo cuando hay una raza asociada, y muestra los datos que faltan como pendientes de registrar. El usuario MySQL debe poder ejecutar `CREATE` y `ALTER`. Guarda una copia de la base antes de actualizar un entorno con datos reales. Para el renombre de la clave del carnet se requiere MySQL 8 o una versión compatible con `RENAME COLUMN`.
 
-El registro público envía un código de seis dígitos mediante Resend. El código vence a los diez minutos. Tras cinco intentos fallidos, solicita otro. La cuenta y la sesión se crean al confirmar el código. Configura `RESEND_API_KEY` y `EMAIL_FROM` en `backend/.env`. Resend requiere un dominio verificado para enviar a cualquier destinatario. Su remitente de pruebas `onboarding@resend.dev` solo permite probar hacia el correo de tu cuenta de Resend. Conserva un `AUTH_SECRET` estable para que los códigos sigan siendo verificables tras reiniciar el backend. La opción **¿Olvidaste tu contraseña?** utiliza el mismo remitente de Resend. El código de recuperación vence a los diez minutos y, al guardar la nueva contraseña, se invalidan las sesiones anteriores de esa cuenta.
+El registro público envía un código de seis dígitos al correo de la persona que se registra. El código vence a los diez minutos. Tras cinco intentos fallidos, solicita otro. La cuenta y la sesión se crean al confirmar el código. **¿Olvidaste tu contraseña?** usa el mismo proveedor. Al guardar la nueva contraseña, se invalidan las sesiones anteriores de esa cuenta. Conserva un `AUTH_SECRET` estable para que los códigos sigan siendo verificables al reiniciar el backend.
 
-En **Domains** de Resend, agrega tu dominio y completa los registros DNS que indique el panel hasta que diga **Verified**. En `EMAIL_FROM` usa una dirección de ese dominio, por ejemplo `Huellas PetID <registro@tu-dominio.com>`. Reinicia el backend después de actualizar esos valores. Si un envío falla, la terminal del backend muestra el estado de Resend sin imprimir el correo, la clave ni el código. El portal muestra cuánto falta para volver a solicitarlo.
+#### Enviar con Gmail sin comprar un dominio
+
+1. Activa la verificación en dos pasos en la cuenta de Gmail que usará Huellas PetID para enviar los correos. [Ayuda de Google](https://support.google.com/accounts/answer/185839)
+2. Genera una contraseña de aplicación para Huellas PetID. [Contraseñas de aplicación de Google](https://myaccount.google.com/apppasswords)
+3. Agrega estas líneas a `backend/.env` con el Gmail remitente y la contraseña de aplicación que generaste.
+
+   ```dotenv
+   EMAIL_PROVIDER=gmail
+   GMAIL_USER=tu-correo@gmail.com
+   GMAIL_APP_PASSWORD=pega_aqui_la_contrasena_de_aplicacion
+   ```
+
+4. Ejecuta `npm ci` en `backend` y reinicia el servidor. Solicita un código desde el registro con una dirección a la que tengas acceso para confirmar la entrega.
+
+Con Gmail, `GMAIL_USER` es el remitente y el correo ingresado en el formulario es el destinatario. Guarda la contraseña de aplicación solo en `backend/.env` o como variable privada del servidor. Gmail usa SMTP. Si ejecutas el backend en Railway, SMTP requiere el plan Pro o superior. [Documentación de Railway](https://docs.railway.com/networking/outbound-networking#email-delivery)
+
+#### Enviar con Resend
+
+`EMAIL_PROVIDER=resend` es el valor predeterminado. Configura `RESEND_API_KEY` y `EMAIL_FROM` y reinicia el backend. En **Domains** de Resend, agrega tu dominio y publica los registros DNS que indique el panel hasta que aparezca como **Verified**. `EMAIL_FROM` debe usar una dirección de ese dominio. El remitente de pruebas `onboarding@resend.dev` solo envía al correo de la cuenta de Resend.
+
+Si un envío falla, la terminal del backend muestra el motivo sin imprimir la clave, el destinatario ni el código. El portal muestra cuánto falta para volver a solicitarlo.
 
 ### Configuración de Gemini y WhatsApp
 

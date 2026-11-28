@@ -69,11 +69,14 @@ test('Los rechazos de correo no consumen el cupo de códigos enviados', async (t
   await once(server, 'listening');
   const endpoint = `http://127.0.0.1:${server.address().port}/api/auth/register/code`;
   const http = global.fetch;
+  const originalProvider = process.env.EMAIL_PROVIDER;
   const originalKey = process.env.RESEND_API_KEY;
   const originalFrom = process.env.EMAIL_FROM;
+  delete process.env.EMAIL_PROVIDER;
   process.env.RESEND_API_KEY = 'clave-ficticia-de-prueba';
   process.env.EMAIL_FROM = 'Huellas QA <onboarding@resend.dev>';
   t.after(() => {
+    if (originalProvider !== undefined) process.env.EMAIL_PROVIDER = originalProvider;
     if (originalKey === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = originalKey;
     if (originalFrom === undefined) delete process.env.EMAIL_FROM;
